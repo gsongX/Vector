@@ -41,13 +41,6 @@ object VectorStartup {
 
     @JvmStatic
     fun bootstrap(isSystem: Boolean, systemServerStarted: Boolean) {
-        // Crash Dump Interceptor
-        Thread::class
-            .java
-            .declaredMethods
-            .firstOrNull { it.name == "dispatchUncaughtException" }
-            ?.let { VectorHookBuilder(it).intercept(CrashDumpHooker) }
-
         // Process-specific Interceptors
         if (isSystem) {
             val zygoteInitClass = Class.forName("com.android.internal.os.ZygoteInit")
