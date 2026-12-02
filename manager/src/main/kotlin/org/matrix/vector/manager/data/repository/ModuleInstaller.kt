@@ -12,6 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,6 +20,7 @@ import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.matrix.vector.ui.store.InstallStep
+import org.matrix.vector.ui.store.forPage
 import org.matrix.vector.ui.store.ReleaseAsset
 import org.matrix.vector.manager.ipc.commitForResult
 import org.matrix.vector.manager.ipc.requestReplaceExisting
@@ -53,6 +55,18 @@ class ModuleInstaller(private val context: Context, private val client: OkHttpCl
     /** Clears a finished result so the button returns to its resting state. */
     fun acknowledge() {
         _state.value = InstallStep.Idle
+    }
+
+    /**
+     * Clears the step only when it is one of [packages]'s.
+     *
+     * For a caller that owns some installs but not the step: the update queue, whose dismissal must
+     * not wipe a Store install's progress or result for a module outside its run.
+     */
+    fun acknowledge(packages: Collection<String>) {
+        _state.update { step ->
+            if (packages.any { step.forPage(it) != InstallStep.Idle }) InstallStep.Idle else step
+        }
     }
 
     /**

@@ -130,9 +130,12 @@ class ModuleUpdateQueue(
      * platform already accepted stays installed; what stops is the queue.
      */
     fun acknowledge() {
+        val run = _state.value.queued.map { it.packageName }
         job?.cancel()
         job = null
         _state.value = State()
-        installer.acknowledge()
+        // Only this run's step: the installer's step is shared with the Store's install button,
+        // and a Store install of another module keeps its progress or result for its own page.
+        installer.acknowledge(run)
     }
 }
