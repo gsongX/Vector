@@ -46,6 +46,16 @@ class LocalAddressLiteralTest {
     }
 
     @Test
+    fun theSharedAddressSpaceIsLocal() {
+        val literals = listOf("100.64.0.1", "100.101.102.103", "100.127.255.254", "[::ffff:100.64.0.1]")
+        assertEquals(
+            "not counted as local",
+            emptyList<String>(),
+            literals.filterNot { isLocalAddress(hostOf(it)) },
+        )
+    }
+
+    @Test
     fun publicNamesAndAddressesAreNotLocal() {
         val hosts = listOf("example.com", "img.example.org", "192.0.2.1", "[2001:db8::1]")
         assertEquals(

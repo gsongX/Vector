@@ -99,7 +99,12 @@ internal fun isLocalAddress(host: String): Boolean {
 internal fun isLocalInetAddress(address: java.net.InetAddress): Boolean =
     address.isLoopbackAddress || address.isSiteLocalAddress || address.isLinkLocalAddress ||
         address.isAnyLocalAddress ||
-        (address is java.net.Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc)
+        (address is java.net.Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc) ||
+        // 100.64.0.0/10, the shared address space: carrier NAT and overlay VPNs (Tailscale's IPv4
+        // range, whose IPv6 range fd7a::/16 the fc00::/7 test above already refuses).
+        (address is java.net.Inet4Address &&
+            (address.address[0].toInt() and 0xff) == 100 &&
+            (address.address[1].toInt() and 0xc0) == 64)
 
 /**
  * A 1×1 transparent GIF. A refused subresource should render as nothing, not as a broken image.
