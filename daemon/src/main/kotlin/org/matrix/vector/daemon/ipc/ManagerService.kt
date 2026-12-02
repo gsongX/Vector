@@ -36,6 +36,8 @@ import org.matrix.vector.daemon.data.ConfigCache
 import org.matrix.vector.daemon.data.FileSystem
 import org.matrix.vector.daemon.data.ModuleDatabase
 import org.matrix.vector.daemon.data.PreferenceStore
+import org.matrix.vector.daemon.data.ProcFdTree
+import org.matrix.vector.daemon.data.shareTree
 import org.matrix.vector.daemon.env.Dex2OatServer
 import org.matrix.vector.daemon.env.LogcatMonitor
 import org.matrix.vector.daemon.system.*
@@ -217,20 +219,13 @@ object ManagerService : IManagerService.Stub() {
   /** Fixes permissions for the WebView cache. */
   private fun fixWebViewPermissions(file: File, targetUid: Int) {
     // The shell user owns this tree and can place links in it: relabelling, chowning or descending
-    // through one would hand the link's target to uid 2000.
-    if (java.nio.file.Files.isSymbolicLink(file.toPath())) return
-    if (!file.exists()) return
-
-    // Set the SELinux label that allows apps to read/write shared xposed data
-    SELinux.setFileContext(file.absolutePath, "u:object_r:xposed_file:s0")
-
-    // Change ownership to the target UID (e.g., 2000)
-    runCatching { android.system.Os.lchown(file.absolutePath, targetUid, targetUid) }
-        .onFailure { Log.e(TAG, "Failed to chown ${file.path}", it) }
-
-    // Recurse into directories
-    if (file.isDirectory) {
-      file.listFiles()?.forEach { fixWebViewPermissions(it, targetUid) }
+    // through one would hand the link's target to uid 2000, and so would one swapped in after the
+    // walk has looked. See TreeOps.
+    val root = ProcFdTree.openRoot(file.absolutePath) ?: return
+    // The SELinux label that allows apps to read/write shared xposed data, and the target UID
+    // (e.g., 2000) as owner.
+    ProcFdTree.shareTree(root, "u:object_r:xposed_file:s0", targetUid) { relative, e ->
+      Log.e(TAG, "Failed to fix ${File(file, relative).path}", e)
     }
   }
 

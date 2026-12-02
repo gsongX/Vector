@@ -217,14 +217,12 @@ object FileSystem {
   /** Recursively sets SELinux context. Crucial for modules to read their data. */
   fun setSelinuxContextRecursive(path: Path, context: String) {
     // Module apps write inside these trees (their prefs under the misc path); a link there must not
-    // carry the relabel, or the recursion, to its target.
-    if (Files.isSymbolicLink(path)) return
+    // carry the relabel, or the recursion, to its target, and neither must one swapped in after
+    // the walk has looked. See TreeOps.
     runCatching {
-          SELinux.setFileContext(path.toString(), context)
-          if (path.isDirectory()) {
-            Files.list(path).use { stream ->
-              stream.forEach { setSelinuxContextRecursive(it, context) }
-            }
+          val root = ProcFdTree.openRoot(path.toString()) ?: return
+          ProcFdTree.relabelTree(root, context) { relative, e ->
+            Log.e(TAG, "Failed to set SELinux context for ${path.resolve(relative)}", e)
           }
         }
         .onFailure { Log.e(TAG, "Failed to set SELinux context for $path", it) }
@@ -617,31 +615,38 @@ object FileSystem {
             os.setComment(comment)
             os.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
 
-            // The crash directories belong to the apps that write them: a link planted there must
-            // not have root copy its target into a report the user exports.
-            fun addFile(name: String, file: File) {
-              if (Files.isSymbolicLink(file.toPath())) return
-              if (!file.exists() || !file.isFile) return
+            fun addEntry(name: String, source: File, read: () -> InputStream) {
               runCatching {
                     os.putNextEntry(ZipEntry(name))
-                    file.inputStream().use { it.copyTo(os) }
+                    read().use { it.copyTo(os) }
                     os.closeEntry()
                   }
-                  .onFailure { Log.e(TAG, "Failed to export $file as $name", it) }
+                  .onFailure { Log.e(TAG, "Failed to export $source as $name", it) }
             }
 
-            fun addDir(basePath: String, dir: File) {
-              if (Files.isSymbolicLink(dir.toPath())) return
-              if (!dir.exists() || !dir.isDirectory) return
-              dir.walkTopDown()
-                  .onEnter { !Files.isSymbolicLink(it.toPath()) }
-                  .filter { it.isFile }
-                  .forEach { file ->
-                    val relativePath = dir.toPath().relativize(file.toPath()).toString()
-                    val entryName =
-                        if (basePath.isEmpty()) relativePath else "$basePath/$relativePath"
-                    addFile(entryName, file)
-                  }
+            // The crash directories belong to the apps that write them: a link planted there,
+            // before or during the walk, must not have root copy its target into a report the user
+            // exports. Files are opened by handle and read from what was opened; see TreeOps.
+            fun addFile(name: String, file: File) {
+              val entry = runCatching { ProcFdTree.openRoot(file.path) }.getOrNull() ?: return
+              try {
+                if (ProcFdTree.kind(entry) == TreeOps.Kind.FILE) {
+                  addEntry(name, file) { ProcFdTree.read(entry) }
+                }
+              } finally {
+                ProcFdTree.close(entry)
+              }
+            }
+
+            // [below] names the components under [dir] that its app can replace.
+            fun addDir(basePath: String, dir: File, vararg below: String) {
+              val root =
+                  runCatching { ProcFdTree.openBelow(dir.path, *below) }.getOrNull() ?: return
+              val top = below.fold(dir) { parent, name -> File(parent, name) }
+              ProcFdTree.exportTree(root) { relative, read ->
+                val entryName = if (basePath.isEmpty()) relative else "$basePath/$relative"
+                addEntry(entryName, File(top, relative), read)
+              }
             }
 
             fun addProcOutput(name: String, vararg cmd: String) {
@@ -658,10 +663,14 @@ object FileSystem {
             addDir("anr", File("/data/anr"))
             addDir(
                 "crash_shell",
-                File("/data/data/${BuildConfig.MANAGER_INJECTED_PKG_NAME}/cache/crash"))
+                File("/data/data/${BuildConfig.MANAGER_INJECTED_PKG_NAME}"),
+                "cache",
+                "crash")
             addDir(
                 "crash_manager",
-                File("/data/data/${BuildConfig.DEFAULT_MANAGER_PACKAGE_NAME}/cache/crash"))
+                File("/data/data/${BuildConfig.DEFAULT_MANAGER_PACKAGE_NAME}"),
+                "cache",
+                "crash")
 
             // Gather system logs directly via shell
             addProcOutput("full.log", "logcat", "-b", "all", "-d")

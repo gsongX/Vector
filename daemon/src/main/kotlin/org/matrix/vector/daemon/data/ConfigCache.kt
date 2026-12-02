@@ -6,6 +6,7 @@ import android.system.Os
 import android.util.Log
 import hidden.HiddenApiBridge
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Paths
 import java.nio.file.attribute.PosixFilePermissions
@@ -629,28 +630,11 @@ object ConfigCache {
             // daemon's zero umask. Searchable, not listable or writable, like the misc root.
             Os.chmod(path.parent.toString(), "711".toInt(8))
 
-            Files.walk(path).use { stream ->
-              stream.forEach { p ->
-                // The module owns this tree: a link it placed here must not hand root's chown and
-                // chmod to the link's target.
-                if (Files.isSymbolicLink(p)) return@forEach
-                val pathStr = p.toString()
-
-                // Change Owner (of the entry itself, should it have become a link since the check)
-                Os.lchown(pathStr, uid, uid)
-
-                // Set Permissions using Octal
-                // Root folder must be word-readable for monitoring
-                val mode =
-                    when {
-                      p == path -> "755".toInt(8) // Root folder: 755
-                      Files.isDirectory(p) -> "711".toInt(8) // Sub-folders: 711
-                      else -> "744".toInt(8) // Files: 744
-                    }
-
-                Os.chmod(pathStr, mode)
-              }
-            }
+            // The module owns this tree: a link it placed here, or swaps in during the walk, must
+            // not hand root's chown and chmod to the link's target. See TreeOps.
+            val root =
+                ProcFdTree.openRoot(path.toString()) ?: throw IOException("$path is gone")
+            ProcFdTree.ownPrefsTree(root, uid)
           }
           .onFailure { Log.e(TAG, "Failed to prepare prefs path: $path", it) }
     }
