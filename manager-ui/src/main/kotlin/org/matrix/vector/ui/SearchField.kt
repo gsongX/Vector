@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -22,6 +23,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,18 +48,7 @@ fun SearchField(
     clearContentDescription: String = "Clear search",
     trailing: @Composable () -> Unit = {},
 ) {
-    // The field owns a TextFieldState, but the public contract stays a hoisted String so callers
-    // keep driving the query from their own ViewModels. Two one-way syncs bridge the two: each
-    // write is guarded on the values already differing, so a local edit reaches the caller and a
-    // caller-driven reset (the clear button, a tab switch) reaches the field, but neither bounces
-    // back into a loop.
-    val state = rememberTextFieldState(query)
-    LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.collect { if (it != query) onQueryChange(it) }
-    }
-    LaunchedEffect(query) {
-        if (query != state.text.toString()) state.setTextAndPlaceCursorAtEnd(query)
-    }
+    val state = rememberQueryFieldState(query, onQueryChange)
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -112,4 +104,33 @@ fun SearchField(
             Spacer(Modifier.width(4.dp))
         }
     }
+}
+
+/**
+ * The field owns a TextFieldState, but the public contract stays a hoisted String so callers keep
+ * driving the query from their own ViewModels. Two one-way syncs bridge the two: each write is
+ * guarded on the values already differing, so a local edit reaches the caller and a caller-driven
+ * reset (the clear button, a tab switch) reaches the field, but neither bounces back into a loop.
+ *
+ * The edit collector is launched once per state and outlives recompositions, so it reads the
+ * latest [query] and [onQueryChange] rather than the first composition's: compared with the first
+ * query, an edit back to it (the clear button, deleting what was typed) never reached the caller,
+ * and the first callback kept writing to the tab the field was first shown for.
+ */
+@Composable
+internal fun rememberQueryFieldState(
+    query: String,
+    onQueryChange: (String) -> Unit,
+): TextFieldState {
+    val state = rememberTextFieldState(query)
+    val currentQuery by rememberUpdatedState(query)
+    val currentOnQueryChange by rememberUpdatedState(onQueryChange)
+    LaunchedEffect(state) {
+        snapshotFlow { state.text.toString() }
+            .collect { if (it != currentQuery) currentOnQueryChange(it) }
+    }
+    LaunchedEffect(query) {
+        if (query != state.text.toString()) state.setTextAndPlaceCursorAtEnd(query)
+    }
+    return state
 }
