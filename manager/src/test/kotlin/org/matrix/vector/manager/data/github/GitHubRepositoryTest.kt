@@ -9,6 +9,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -26,6 +27,9 @@ class GitHubRepositoryTest {
     /** The branch's commit count, as the `Link: rel="last"` page number reports it. */
     private var total = 250
 
+    /** What a history page returns; null answers it with a 404. */
+    private var history: String? = null
+
     /** Answers the three feed requests from fixtures, and 404 to anything else. */
     private val client =
         OkHttpClient.Builder()
@@ -37,6 +41,8 @@ class GitHubRepositoryTest {
                     val (code, body, link) =
                         when {
                             "/commits?since=" in url -> Triple(200, head, null)
+                            "/commits?until=" in url && history != null ->
+                                Triple(200, history!!, null)
                             url.endsWith("/commits?per_page=1") ->
                                 Triple(200, "[]", "<$url&page=$total>; rel=\"last\"")
                             else -> Triple(404, "", null)
@@ -92,6 +98,20 @@ class GitHubRepositoryTest {
         assertEquals(1, asked.count { "/commits?until=" in it.url.toString() })
         val feed = runBlocking { repository.load(GitHubRepository.Freshness.Cached) }
         assertTrue(feed.hasMoreHistory)
+        assertFalse(feed.wholeProject)
+    }
+
+    @Test
+    fun aHistoryWalkedToItsEmptyPageIsTheWholeProject() {
+        total = 100
+        val repository = repository(months = 0)
+        runBlocking { repository.load(GitHubRepository.Freshness.Revalidate) }
+        history = "[]"
+        runBlocking { repository.backfill(maxPages = 1) }
+
+        val feed = runBlocking { repository.load(GitHubRepository.Freshness.Cached) }
+        assertFalse(feed.hasMoreHistory)
+        assertTrue(feed.wholeProject)
     }
 
     @Test

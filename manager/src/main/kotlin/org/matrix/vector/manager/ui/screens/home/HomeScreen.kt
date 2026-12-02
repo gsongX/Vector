@@ -583,11 +583,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.communitySection(
     if (items.isNotEmpty()) {
         item(key = "history-foot") {
             val locale = currentLocale()
-            // Only claimed when the whole project is in hand — the count from the `Link` header is
-            // every commit on the default branch, ever, so holding that many means the row below is
-            // genuinely the first one. A window that merely reached its own start says nothing,
-            // because history continues past it.
-            val wholeProject = feed.totalCommits > 0 && feed.commitCount >= feed.totalCommits
+            // Only claimed when the whole project is in hand (see CommunityFeed.wholeProject). A
+            // window that merely reached its own start says nothing, because history continues
+            // past it.
+            val wholeProject = feed.wholeProject
             HistoryFootRow(
                 loading = loadingHistory,
                 hasMore = feed.hasMoreHistory,

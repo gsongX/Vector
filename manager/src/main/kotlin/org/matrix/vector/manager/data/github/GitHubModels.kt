@@ -195,9 +195,22 @@ data class CommunityFeed(
      * sentence from "this is where the project began", and neither is "there is more to fetch".
      */
     val windowCovered: Boolean = false,
+    /** True once the history walk has reached the first commit: an empty page came back. */
+    val historyComplete: Boolean = false,
 ) {
     val commitCount: Int
         get() = commits.size
+
+    /**
+     * Whether the oldest row shown is where the project began.
+     *
+     * Not "as many commits held as the branch has": the archive keeps head SHAs amended or
+     * force-pushed away, and a total from an earlier load misses commits landed since, so that
+     * count is reached with the first commits still unfetched. The history is complete and the
+     * window does not cut it short.
+     */
+    val wholeProject: Boolean
+        get() = historyComplete && !windowCovered
 
     val isEmpty: Boolean
         get() = commits.isEmpty()

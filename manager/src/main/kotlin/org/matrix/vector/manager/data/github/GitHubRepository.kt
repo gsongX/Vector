@@ -587,6 +587,7 @@ class GitHubRepository(
                         .thenBy { it.login }
                 )
 
+        val complete = archive.state().complete
         return CommunityFeed(
             commits = commits,
             contributors = contributors,
@@ -611,11 +612,11 @@ class GitHubRepository(
             // return commits the window would throw away again.
             //
             // Not judged on the count of commits held either; see [backfill].
-            hasMoreHistory =
-                !archive.state().complete && (windowStart <= 0 || archiveOldest > windowStart),
+            hasMoreHistory = !complete && (windowStart <= 0 || archiveOldest > windowStart),
             // The archive reaches past the start of a bounded window: everything the window can
             // ever show is already held, so the foot says so instead of inviting a fetch.
             windowCovered = windowStart > 0 && archiveOldest <= windowStart,
+            historyComplete = complete,
         )
     }
 
