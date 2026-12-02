@@ -21,6 +21,8 @@ target_include_directories(xz_static PRIVATE ${XZ_INCLUDES})
 option(LSPLANT_BUILD_SHARED "Build lsplant as a shared library too" OFF)
 option(Plugin.SymbolResolver "Build Dobby's symbol resolver plugin" OFF)
 option(FMT_INSTALL "Generate fmt's install target" OFF)
+# We use fmt-header-only; fmt-module's source does `import std`, unusable on the NDK.
+option(FMT_MODULE OFF)
 
 add_subdirectory(dobby)
 add_subdirectory(fmt)
