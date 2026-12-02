@@ -272,16 +272,6 @@ class GitHubRepository(
     @Volatile private var identities: Map<String, CommitPerson> = emptyMap()
 
     /**
-     * Every commit on the default branch, ever, as GitHub last reported it.
-     *
-     * From the `Link: rel="last"` header of a one-per-page request — a number the walk can be
-     * checked against. Holding that many unique commits *is* holding the history, which is a
-     * better answer than "a page came back empty": it is known before the request that would have
-     * proved it, so a finished archive stops asking rather than asking once more to be told no.
-     */
-    @Volatile private var knownTotalCommits: Long = 0
-
-    /**
      * Walks the history backwards, a page at a time, and stops.
      *
      * ## The algorithm
@@ -326,15 +316,11 @@ class GitHubRepository(
             if (state.complete) return@withContext 0
 
             val known = archive.read()
-            // The cheapest completion test there is, and the only one that does not cost a
-            // request: the project has a known number of commits and this holds that many. It also
-            // covers the case the page-walk cannot — an archive assembled across several sessions
-            // whose last page happened to end exactly on the first commit, which otherwise stays
-            // "incomplete" forever and re-asks on every visit to the foot of the feed.
-            if (knownTotalCommits > 0 && known.size >= knownTotalCommits) {
-                archive.writeState(state.copy(complete = true))
-                return@withContext 0
-            }
+            // Not "the archive holds as many commits as the branch has". The archive keeps every
+            // head window it was given, so a head that was amended or force-pushed leaves SHAs no
+            // longer on the branch, and a total from an earlier load misses commits landed since:
+            // either way the count is reached with the oldest commits never fetched. A walk whose
+            // last page ended on the first commit still finishes, on the empty page after it.
             val seen = known.mapTo(mutableSetOf()) { it.sha }
             var cursor =
                 state.oldestSeenEpochSeconds.takeIf { it > 0 }
@@ -512,7 +498,6 @@ class GitHubRepository(
         totalCommits: Long,
         freshness: Freshness = Freshness.Cached,
     ): CommunityFeed {
-        if (totalCommits > 0) knownTotalCommits = totalCommits
         // Read once: three of the answers below are about what is *held*, not what is shown.
         val archived = archive.read()
         val archiveOldest =
@@ -624,10 +609,10 @@ class GitHubRepository(
             // after the window's start by construction; a test against that can never fail, and a
             // bounded window would offer "load earlier commits" forever, on a fetch that could only
             // return commits the window would throw away again.
+            //
+            // Not judged on the count of commits held either; see [backfill].
             hasMoreHistory =
-                !archive.state().complete &&
-                    !(totalCommits > 0 && archived.size >= totalCommits) &&
-                    (windowStart <= 0 || archiveOldest > windowStart),
+                !archive.state().complete && (windowStart <= 0 || archiveOldest > windowStart),
             // The archive reaches past the start of a bounded window: everything the window can
             // ever show is already held, so the foot says so instead of inviting a fetch.
             windowCovered = windowStart > 0 && archiveOldest <= windowStart,

@@ -23,6 +23,9 @@ class GitHubRepositoryTest {
 
     private var head = commits(0 until 100)
 
+    /** The branch's commit count, as the `Link: rel="last"` page number reports it. */
+    private var total = 250
+
     /** Answers the three feed requests from fixtures, and 404 to anything else. */
     private val client =
         OkHttpClient.Builder()
@@ -35,7 +38,7 @@ class GitHubRepositoryTest {
                         when {
                             "/commits?since=" in url -> Triple(200, head, null)
                             url.endsWith("/commits?per_page=1") ->
-                                Triple(200, "[]", "<$url&page=250>; rel=\"last\"")
+                                Triple(200, "[]", "<$url&page=$total>; rel=\"last\"")
                             else -> Triple(404, "", null)
                         }
                     Response.Builder()
@@ -50,7 +53,7 @@ class GitHubRepositoryTest {
             )
             .build()
 
-    private fun repository() = GitHubRepository(client, dir.root) { 6 }
+    private fun repository(months: Int = 6) = GitHubRepository(client, dir.root) { months }
 
     private fun commits(range: IntRange): String =
         range.joinToString(",", "[", "]") { i ->
@@ -70,6 +73,25 @@ class GitHubRepositoryTest {
         runBlocking { repository.backfill(maxPages = 3) }
 
         assertEquals(1, asked.count { "/commits?until=" in it.url.toString() })
+    }
+
+    @Test
+    fun anAmendedHeadDoesNotCountTowardsTheHistory() {
+        // A branch of 101 commits whose newest 100 are the head window, then amended at the tip.
+        total = 101
+        val repository = repository(months = 0)
+        runBlocking { repository.load(GitHubRepository.Freshness.Revalidate) }
+        head = head.replace("%040x".format(99), "%040x".format(1000))
+        runBlocking { repository.load(GitHubRepository.Freshness.Revalidate) }
+        asked.clear()
+
+        // 101 SHAs are held, one of them gone from the branch, and the oldest commit was never
+        // fetched: the walk must still ask for it.
+        runBlocking { repository.backfill(maxPages = 1) }
+
+        assertEquals(1, asked.count { "/commits?until=" in it.url.toString() })
+        val feed = runBlocking { repository.load(GitHubRepository.Freshness.Cached) }
+        assertTrue(feed.hasMoreHistory)
     }
 
     @Test

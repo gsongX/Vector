@@ -24,8 +24,10 @@ import org.matrix.vector.manager.logW
  * The head is the exception. The newest commits can still be amended, rebased or force-pushed away,
  * so the refresh rewrites that window on every run. Appending a second copy of a commit is
  * therefore normal rather than a bug, and [read] resolves it: later lines win, so the freshest
- * record of any SHA is the one that survives. The file is compacted when the duplicates outgrow the
- * real content, which for a normal refresh rhythm is rarely.
+ * record of any SHA is the one that survives. A commit amended or force-pushed away is not
+ * resolved: its SHA stays, so the archive can hold more commits than the branch has. The file is
+ * compacted when the duplicates outgrow the real content, which for a normal refresh rhythm is
+ * rarely.
  *
  * ## Why SHA is the key
  *
