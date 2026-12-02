@@ -360,7 +360,9 @@ subprojects {
                         "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384",
                         "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384",
                         // CMake 4.5+ offers `import std` to C++20+ targets and probes the host
-                        // libstdc++ for it, which the NDK clang cannot compile; nothing here uses it
+                        // libstdc++ for it, which the NDK clang cannot compile; nothing here uses it.
+                        // A preset error message wins over the modules json below: CMake then
+                        // synthesises no std target at all, and the json is passed but unused.
                         "-DCMAKE_CXX_COMPILER_IMPORT_STD_ERROR_MESSAGE=not-used-by-the-android-cross-build",
                         libcxxModulesJson?.let { "-DCMAKE_CXX_STDLIB_MODULES_JSON=$it" },
                     )
