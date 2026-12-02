@@ -165,6 +165,38 @@ class RepoDetailsSeedTest {
         assertEquals(listOf("49-1.9"), shown(module(null, null), module("49-1.9", listOf("49-1.9"))))
     }
 
+    private class Host(step: InstallStep) : StoreInstallHost {
+        var acknowledged = 0
+
+        override val installState: StateFlow<InstallStep> = MutableStateFlow(step)
+        override val silentInstall = true
+        override val installedScope: StateFlow<List<String>> = MutableStateFlow(emptyList())
+        override val installedIsLegacy: StateFlow<Boolean> = MutableStateFlow(false)
+
+        override fun install(asset: ReleaseAsset, releaseVersion: RepoVersion?) = Unit
+
+        override fun acknowledge() {
+            acknowledged++
+        }
+    }
+
+    private fun acknowledgesOnThisPage(step: InstallStep): Int {
+        val host = Host(step)
+        val viewModel = RepoDetailsViewModel(name, Source(null, null), Settings, host, MainScope())
+        viewModel.acknowledgeInstall()
+        return host.acknowledged
+    }
+
+    @Test
+    fun anotherModulesFailureIsLeftForItsOwnPage() {
+        assertEquals(0, acknowledgesOnThisPage(InstallStep.Failed("com.example.other", "no space")))
+    }
+
+    @Test
+    fun thisModulesFailureIsCleared() {
+        assertEquals(1, acknowledgesOnThisPage(InstallStep.Failed(name, "no space")))
+    }
+
     private fun pageWith(seed: OnlineModule?, detail: OnlineModule?): Pair<RepoDetailsViewModel, Source> {
         val source = Source(seed, detail)
         val scope = MainScope()

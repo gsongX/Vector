@@ -214,8 +214,14 @@ class RepoDetailsViewModel(
         host?.install(asset, release)
     }
 
+    /**
+     * Clears this page's finished or failed install. The host reports one install for the whole app,
+     * and another module's result is not shown here (InstallStep.forPage), so it is left for that
+     * module's page: clearing it from here, before a confirm dialog the reader may still cancel,
+     * dropped a failure the reader had not seen.
+     */
     fun acknowledgeInstall() {
-        host?.acknowledge()
+        if (installState.value.forPage(packageName) != InstallStep.Idle) host?.acknowledge()
     }
 
     /**
