@@ -26,11 +26,12 @@ import org.matrix.vector.manager.ui.screens.update.pageState
 /**
  * The canary list, joined to the history it comes from.
  *
- * **The builds and the commits are what the app already holds.** The builds are the release list
- * the update page reads, filtered to the canaries; the commits are the feed the home screen loads
- * on launch, served from disk. The screen this feeds used to make a request of its own for a second
- * view of the first of those, and could still say nothing about the second. The one request it does
- * add is the list of closed issues, which nothing else in the app fetches.
+ * **The builds and the commits are what the app fetches for other screens anyway.** The builds are
+ * the release list the update page reads, filtered to the canaries and revalidated through the same
+ * cache; the commits are the feed the home screen loads on launch, served from disk, and fetched
+ * here only when that load has not happened yet. The screen this feeds used to make a request of
+ * its own for a second view of the first of those, and could still say nothing about the second.
+ * The one request only this screen makes is the list of closed issues.
  *
  * The constructor's parameters default to what the app runs with; every one has a default, so the
  * no-argument constructor the platform's ViewModel factory calls still exists. Host tests pass
