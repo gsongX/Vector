@@ -178,7 +178,7 @@ internal object ProcFdTree : TreeOps<ParcelFileDescriptor> {
   /**
    * `O_PATH`, which android.system.OsConstants does not publish. The value is the kernel's generic
    * one, and none of the four Android ABIs overrides it (the NDK's asm/fcntl.h for arm and arm64
-   * redefines O_DIRECTORY and O_NOFOLLOW only).
+   * redefines O_DIRECTORY, O_NOFOLLOW, O_DIRECT and O_LARGEFILE, not O_PATH).
    *
    * Opened this way an entry is only named, never opened for I/O: a FIFO an app left in its tree
    * does not block root, a socket can still be relabelled, and a link opens as itself rather than
