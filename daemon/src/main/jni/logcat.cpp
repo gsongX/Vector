@@ -92,6 +92,9 @@ private:
     bool verbose_enabled_ = true;
 };
 
+// Longest tag FastWrite prints: with the widest ids the header still fits meta_buf.
+constexpr int kMaxTagChars = 48;
+
 // 'Scatter-Gather' I/O (writev)
 size_t Logcat::FastWrite(const AndroidLogEntry& entry, int fd) {
     if (fd < 0) return 0;
@@ -110,7 +113,11 @@ size_t Logcat::FastWrite(const AndroidLogEntry& entry, int fd) {
                          static_cast<unsigned>(entry.priority) < kLogChar.size()
                              ? kLogChar[entry.priority]
                              : '?',
-                         (int)entry.tagLen, entry.tag);
+                         std::min(static_cast<int>(entry.tagLen), kMaxTagChars), entry.tag);
+    // snprintf returns the length it wanted, not what fit: a tag of 63 or more characters (any
+    // app's "Vector..." tag reaches here) made writev read past meta_buf into the stack. The tag is
+    // cut so the header still ends in " ] " for the log readers; the clamp is the bound.
+    m_len = std::clamp(m_len, 0, static_cast<int>(sizeof(meta_buf)) - 1);
 
     // Ensure line has a trailing newline
     bool add_nl = (entry.messageLen == 0 || entry.message[entry.messageLen - 1] != '\n');
