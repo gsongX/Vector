@@ -103,4 +103,15 @@ class CommitArchiveTest {
 
         assertEquals(10, file.readLines().size)
     }
+
+    @Test
+    fun aCompletionRecordedByTheFirstWalkIsNotHonoured() {
+        val stateFile = dir.newFile()
+        stateFile.writeText(
+            """{"oldestSeenEpochSeconds":1772366400,"complete":true,"algorithm":1}"""
+        )
+        val archive = CommitArchive(dir.newFile(), stateFile, json)
+
+        assertEquals(CommitArchive.State(algorithm = CommitArchive.ALGORITHM), archive.state())
+    }
 }

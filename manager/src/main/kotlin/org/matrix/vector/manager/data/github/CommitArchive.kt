@@ -75,8 +75,13 @@ class CommitArchive(private val file: File, private val stateFile: File, private
     )
 
     companion object {
-        /** Bump when the walk changes in a way that invalidates a saved cursor. */
-        const val ALGORITHM = 1
+        /**
+         * Bump when the walk changes in a way that invalidates a saved cursor.
+         *
+         * 2: walk 1 also recorded `complete` once the archive held as many commits as the branch's
+         * total, which head SHAs amended or force-pushed away could reach early.
+         */
+        const val ALGORITHM = 2
     }
 
     fun state(): State =
