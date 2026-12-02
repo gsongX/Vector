@@ -52,13 +52,13 @@ class TreeWalkTest {
     }
 
     /**
-     * What the tree's writer does: moves [path] aside and leaves a link to /outside in its place.
+     * What the tree's writer does: moves [path] aside and leaves a link to [target] in its place.
      */
-    fun swap(path: String) {
+    fun swap(path: String, target: String = "/outside") {
       val parent = dir(path.substringBeforeLast('/'))
       val name = path.substringAfterLast('/')
       parent.children["$name.old"] = parent.children.getValue(name)
-      parent.children[name] = Link("/outside")
+      parent.children[name] = Link(target)
     }
   }
 
@@ -251,7 +251,8 @@ class TreeWalkTest {
   @Test
   fun aFileSwappedBeforeItIsReadExportsWhatWasChecked() {
     val fs = tree()
-    val exported = fs.export(Swap("read", "f") { fs.swap("/data/prefs/pkg/sub/f") })
+    val exported =
+        fs.export(Swap("read", "f") { fs.swap("/data/prefs/pkg/sub/f", "/outside/secret") })
 
     assertEquals(mapOf("sub/f" to "prefs", "a" to "more prefs"), exported)
   }
