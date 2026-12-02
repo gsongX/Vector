@@ -3,6 +3,8 @@ package org.matrix.vector.manager.data.repository
 import android.content.Context
 import android.content.pm.PackageInstaller
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -78,7 +80,7 @@ class ModuleInstaller(private val context: Context, private val client: OkHttpCl
      * daemon.
      */
     suspend fun install(packageName: String, asset: ReleaseAsset): Boolean =
-        installing.withLock { installNow(packageName, asset) }
+        installing.withLock { _state.idleWhenCancelled { installNow(packageName, asset) } }
 
     private suspend fun installNow(packageName: String, asset: ReleaseAsset): Boolean =
         withContext(Dispatchers.IO) {
@@ -155,26 +157,9 @@ class ModuleInstaller(private val context: Context, private val client: OkHttpCl
 
             session.openWrite(WRITE_NAME, 0, total).use { out ->
                 body.byteStream().use { input ->
-                    val buffer = ByteArray(CHUNK_BYTES)
-                    var written = 0L
-                    var reported = 0L
-                    while (true) {
-                        // The read below is blocking, so cancellation is only observed between
-                        // chunks. Checking here is what lets leaving the screen stop the transfer.
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        out.write(buffer, 0, read)
-                        written += read
-
-                        // Progress is published per 256 KB, not per chunk: at 64 KB a small module
-                        // would spend more time on binder calls to setStagingProgress and on
-                        // recompositions than on the download itself.
-                        if (written - reported >= PROGRESS_STEP_BYTES || read < buffer.size) {
-                            reported = written
-                            _state.value = InstallStep.Downloading(packageName, written, total)
-                            if (total > 0) session.setStagingProgress(written.toFloat() / total)
-                        }
+                    copyInChunks(input, out) { written ->
+                        _state.value = InstallStep.Downloading(packageName, written, total)
+                        if (total > 0) session.setStagingProgress(written.toFloat() / total)
                     }
                     out.flush()
                     session.fsync(out)
@@ -203,7 +188,56 @@ class ModuleInstaller(private val context: Context, private val client: OkHttpCl
 
     private companion object {
         const val WRITE_NAME = "module.apk"
-        const val CHUNK_BYTES = 64 * 1024
-        const val PROGRESS_STEP_BYTES = 256L * 1024
+    }
+}
+
+private const val CHUNK_BYTES = 64 * 1024
+private const val PROGRESS_STEP_BYTES = 256L * 1024
+
+/**
+ * Runs [install], and when it is cancelled leaves the step at Idle.
+ *
+ * A cancelled install is neither a failure (see installNow) nor still under way. Its last step was
+ * whatever it had published, typically a Downloading written for a chunk that a blocked read
+ * returned after the cancel, or a Confirming; left in place, that step keeps every install button
+ * disabled until the process ends. Called inside the install lock, so the step it clears is this
+ * install's.
+ */
+internal suspend fun <T> MutableStateFlow<InstallStep>.idleWhenCancelled(
+    install: suspend () -> T
+): T =
+    try {
+        install()
+    } catch (e: CancellationException) {
+        value = InstallStep.Idle
+        throw e
+    }
+
+/**
+ * Copies [input] to [out], reporting the bytes written so far through [onProgress].
+ *
+ * Progress is reported per 256 KB and on a short read, not per chunk: at 64 KB a small module would
+ * spend more time on binder calls to setStagingProgress and on recompositions than on the download
+ * itself. The read is blocking, so cancellation is only observed between chunks; checking before
+ * each read is what lets leaving the screen stop the transfer.
+ */
+internal suspend fun copyInChunks(
+    input: InputStream,
+    out: OutputStream,
+    onProgress: (written: Long) -> Unit,
+) {
+    val buffer = ByteArray(CHUNK_BYTES)
+    var written = 0L
+    var reported = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val read = input.read(buffer)
+        if (read < 0) break
+        out.write(buffer, 0, read)
+        written += read
+        if (written - reported >= PROGRESS_STEP_BYTES || read < buffer.size) {
+            reported = written
+            onProgress(written)
+        }
     }
 }
