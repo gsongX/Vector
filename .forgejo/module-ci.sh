@@ -93,6 +93,9 @@ if [ "$MODE" = build ]; then
     mkdir -p "$WORK/.ci-home"
     chown -R "$BUILD_UID:$BUILD_UID" "$WORK" "$OUT"
     log "building $SRC_SHA as uid $BUILD_UID"
+    # Gradle's home is this workspace's own: a shared one is writable by every module repo's build
+    # user, and an init script or cached jar one repo's build code leaves there runs in the next
+    # repo's build, signing secrets in its environment.
     # The build user gets exactly the variables below. The signing secrets go by environment only,
     # never as argv (an `env -i NAME=value` argv is readable in /proc by other local users): take
     # the export off every other variable (not unset: the caller may export a name this script uses,
@@ -106,7 +109,7 @@ if [ "$MODE" = build ]; then
         while IFS= read -r -d '' e; do
             [[ "${e%%=*}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || drop+=(-u "${e%%=*}")
         done < "/proc/$BASHPID/environ"
-        export PATH GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME HOME="$WORK/.ci-home" LANG=C.UTF-8 GRADLE_USER_HOME=/ci/gradle \
+        export PATH GIT_HTTP_LOW_SPEED_LIMIT GIT_HTTP_LOW_SPEED_TIME HOME="$WORK/.ci-home" LANG=C.UTF-8 GRADLE_USER_HOME="$WORK/.ci-home/gradle" \
             JAVA_HOME="${JAVA_HOME:-}" JAVA_HOME_21="${JAVA_HOME_21:-}" JAVA_HOME_26="${JAVA_HOME_26:-}" \
             ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk \
             SIGN_KEYSTORE_B64="${SIGN_KEYSTORE_B64:-}" SIGN_KEY_ALIAS="${SIGN_KEY_ALIAS:-}" \

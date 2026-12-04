@@ -441,6 +441,15 @@ build_case() {
 }
 build_case ok 0
 build_case failed 1
+# Gradle's home is the workspace's own, not a directory other repos' builds can write
+w="$BW/gradle-home"; mkdir -p "$w/.forgejo"
+cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+printf 'build() { printf "%%s\\n" "$GRADLE_USER_HOME" > "$OUT/module.zip"; }\n' > "$w/.forgejo/module-ci.conf"
+(cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
+build_step "$w"
+if [ "$rc" != 99 ]; then
+    expect "$rc:$(cat "$w/.ci-out/module.zip" 2>/dev/null)" "0:$w/.ci-home/gradle" "build step: GRADLE_USER_HOME is the workspace's own"
+fi
 
 # Root reads upstream-desc and writes desc in OUT after the build: a link the build user left
 # there, or OUT itself replaced by a link, fails the step instead of reaching another file.
