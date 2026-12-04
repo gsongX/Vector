@@ -214,6 +214,36 @@ case "$BUILT_VC" in ''|*[!0-9]*) die "built versionCode '$BUILT_VC' is not a num
 VERSION="$(printf '%s' "$BUILT_VERSION" | sed -E 's/-(fork|ci)[0-9]+$//')-ci$RUN_NUMBER"
 VC=$((BUILT_VC + VERSION_CODE_OFFSET))
 [ "$VC" -ge "$VERSION_CODE_FLOOR" ] || die "versionCode $VC is below the floor $VERSION_CODE_FLOOR"
+# The versionCode is the commit count, so a run that published and then failed before committing
+# update.json leaves main where it was, and a new dispatch would publish that versionCode again.
+# The newest published release (by publish time, every page of the list read) records its
+# versionCode in its body; this one must exceed it. An unreadable list, or a newest release
+# without that line, stops the run here, before anything is published.
+page=1
+while :; do
+    api GET "/releases?page=$page&limit=50" > "$REL/releases-$page.json" || die "release list page $page unreadable"
+    count="$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d) if isinstance(d, list) else "x")' "$REL/releases-$page.json")" \
+        || die "release list page $page is not JSON"
+    case "$count" in 0) break ;; x) die "release list page $page is not a list" ;; esac
+    page=$((page + 1))
+done
+NEWEST_VC="$(python3 -I - "$REL"/releases-*.json <<'PY'
+import datetime, json, re, sys
+rels = [r for p in sys.argv[1:] for r in json.load(open(p))]
+pub = [r for r in rels if isinstance(r, dict) and not r.get("draft")]
+if not pub:
+    sys.exit(0)
+when = lambda r: (datetime.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00")), r["id"])
+newest = max(pub, key=when)
+m = re.search(r"^versionCode ([0-9]+)\r?$", newest.get("body") or "", re.M)
+if not m:
+    sys.exit(f"newest release {newest.get('tag_name')} records no versionCode line")
+print(m.group(1))
+PY
+)" || die "the newest release's versionCode cannot be read from the release list"
+if [ -n "$NEWEST_VC" ] && [ "$VC" -le "$NEWEST_VC" ]; then
+    die "versionCode $VC does not exceed $NEWEST_VC of the newest release (a run that published and then failed?): commit to main and dispatch again"
+fi
 TAG="$(printf '%s' "$VERSION" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/-+/-/g; s/^-//; s/-$//')"
 case "$TAG" in v*) ;; *) TAG="v$TAG" ;; esac
 ZIP_NAME="$ZIP_PREFIX-$TAG.zip"

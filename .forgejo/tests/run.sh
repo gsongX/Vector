@@ -313,6 +313,71 @@ else
 fi
 
 
+# --- versionCode floor (module-ci.sh release): the newest published release on the forge, by publish
+# time across every page of the list, records its versionCode; the new one must exceed it, and an
+# unreadable list or a newest release without that line stops the run. Real: log/die/api and the
+# floor block cut from module-ci.sh; stubbed: curl (pages from files, a page past the end is []).
+VF="$S/vc-floor"; mkdir -p "$VF/bin"
+{
+    echo 'set -euo pipefail'
+    echo 'API=https://forge.invalid/api/v1/repos/example/mod REL="$VF_REL" VC="$1"'
+    echo 'AUTH_H=/dev/null'
+    sed -n '/^log() {/p; /^die() {/p; /^api() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
+    sed -n '/^# The versionCode is the commit count, so a run that published/,/^fi$/p' "$ROOT/.forgejo/module-ci.sh"
+    echo 'echo "floor passed"'
+} > "$VF/floor.sh"
+cat > "$VF/bin/curl" <<'EOF'
+#!/bin/sh
+for a in "$@"; do u=$a; done
+echo "$u" >> "$VF_REL/calls"
+[ -n "${VF_FAIL:-}" ] && exit 22
+n=$(printf '%s' "$u" | sed -n 's/.*[?&]page=\([0-9]*\).*/\1/p')
+if [ -f "$VF_PAGES/$n.json" ]; then cat "$VF_PAGES/$n.json"; else printf '[]'; fi
+EOF
+chmod 755 "$VF/bin/curl"
+# vf_page <case> <page> <json>
+vf_page() { mkdir -p "$VF/$1/pages"; printf '%s' "$3" > "$VF/$1/pages/$2.json"; }
+rel_json() {  # rel_json <id> <published_at> <versionCode or -> [draft]
+    local body="Built by module-release #1 from 0123456789ab (fork main).\\nversionCode $3\\nsha256 x  y.zip"
+    [ "$3" = - ] && body="hand-made release"
+    printf '{"id": %s, "tag_name": "v%s", "draft": %s, "published_at": "%s", "body": "%s"}' "$1" "$1" "${4:-false}" "$2" "$body"
+}
+vf_case() {  # vf_case <case> <VC> <want pass|fail> [message grep]
+    local c="$1" vc="$2" want="$3" msg="${4:-}" r=0
+    mkdir -p "$VF/$c/rel" "$VF/$c/pages"; : > "$VF/$c/rel/calls"
+    env PATH="$VF/bin:$PATH" VF_REL="$VF/$c/rel" VF_PAGES="$VF/$c/pages" ${VF_FAIL_CASE:+VF_FAIL=1} \
+        bash "$VF/floor.sh" "$vc" > "$VF/$c/out" 2>&1 || r=$?
+    local got=fail; [ "$r" = 0 ] && grep -q "floor passed" "$VF/$c/out" && got=pass
+    if [ "$got" = "$want" ] && { [ -z "$msg" ] || grep -q "$msg" "$VF/$c/out"; } && ! grep -q "unbound variable" "$VF/$c/out"; then
+        ok "versionCode floor: $c"
+    else
+        bad "versionCode floor: $c (got $got, want $want): $(tail -n 1 "$VF/$c/out")"
+    fi
+}
+if ! grep -q '^# The versionCode is the commit count' "$VF/floor.sh"; then
+    bad "versionCode floor: block not found in module-ci.sh"
+else
+    vf_page above 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384), $(rel_json 11 2026-01-01T10:00:00Z 3364)]"
+    vf_case above 3390 pass
+    vf_page equal 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384)]"
+    vf_case equal 3384 fail "does not exceed 3384"
+    vf_page noline 1 "[$(rel_json 12 2026-01-02T10:00:00Z -), $(rel_json 11 2026-01-01T10:00:00Z 3364)]"
+    vf_case noline 3390 fail "cannot be read"
+    VF_FAIL_CASE=1 vf_case unreadable 3390 fail "unreadable"
+    # the newest release is on page 2 (the list is not in publish order), and a draft is not a release
+    vf_page page2 1 "[$(rel_json 10 2026-01-01T10:00:00Z 3300), $(rel_json 13 2026-03-01T10:00:00Z 9999 true)]"
+    vf_page page2 2 "[$(rel_json 12 2026-02-01T10:00:00Z 3384)]"
+    vf_case page2 3384 fail "does not exceed 3384"
+    grep -q 'page=3' "$VF/page2/rel/calls" && ok "versionCode floor: list read until the first empty page" \
+        || bad "versionCode floor: list not read to the first empty page ($(tr '\n' ' ' < "$VF/page2/rel/calls"))"
+    vf_case empty 1 pass
+    floor_line=$(grep -n '^# The versionCode is the commit count' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
+    draft_line=$(grep -n '^DRAFT_REQUESTED=1$' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)
+    [ "${floor_line:-0}" -gt 0 ] && [ "$floor_line" -lt "${draft_line:-0}" ] \
+        && ok "versionCode floor: checked before the draft release is requested" \
+        || bad "versionCode floor: not before the draft request"
+fi
+
 # --- build step (module-ci.sh build): whatever the build user started is killed after the build,
 # failed or not. setpriv, kill and chown are stubs. A kill is only ever recorded, never run, not
 # even with signal 0: the test user may well be the build uid, and a real `kill -9 -1` ends every
