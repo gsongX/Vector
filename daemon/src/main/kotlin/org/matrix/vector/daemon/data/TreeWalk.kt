@@ -36,6 +36,9 @@ internal interface TreeOps<H> {
 
   fun kind(entry: H): Kind
 
+  /** How many names [entry] has (its link count). */
+  fun links(entry: H): Long
+
   fun list(dir: H): List<String>
 
   fun chown(entry: H, uid: Int)
@@ -70,7 +73,13 @@ internal fun <H> TreeOps<H>.openBelow(anchor: String, vararg below: String): H? 
 }
 
 /**
- * Visits [root] and everything under it, parents before children, links not at all.
+ * Visits [root] and everything under it, parents before children, links not at all, and no entry
+ * that is not a directory but has another name (a hard link).
+ *
+ * The hard link is the link [TreeOps.openChild] cannot refuse: the tree's writer can give a file it
+ * does not own, but can name, a second name inside the tree (where the kernel leaves
+ * fs.protected_hardlinks off, its default), and a chown, chmod, relabel or read of that name is one
+ * of the other file. A directory cannot be hard-linked.
  *
  * [visit] gets each entry with its type and its path relative to the root ("" for the root). A
  * directory that cannot be listed and an entry that cannot be opened go to [onError], and the walk
@@ -84,6 +93,7 @@ internal fun <H> TreeOps<H>.walk(
   fun descend(entry: H, relative: String) {
     val kind = kind(entry)
     if (kind == TreeOps.Kind.LINK) return
+    if (kind != TreeOps.Kind.DIRECTORY && links(entry) > 1) return
     visit(entry, kind, relative)
     if (kind != TreeOps.Kind.DIRECTORY) return
     val names =
@@ -219,6 +229,8 @@ internal object ProcFdTree : TreeOps<ParcelFileDescriptor> {
       else -> TreeOps.Kind.OTHER
     }
   }
+
+  override fun links(entry: ParcelFileDescriptor): Long = Os.fstat(entry.fileDescriptor).st_nlink
 
   override fun list(dir: ParcelFileDescriptor): List<String> =
       File(dir.proc).list()?.toList() ?: throw IOException("cannot list ${dir.proc}")

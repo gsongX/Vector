@@ -17,6 +17,7 @@ class TreeWalkTest {
     var owner = 0
     var mode = "700".toInt(8)
     var label = "unlabeled"
+    var links = 1L
   }
 
   private class Dir : Node() {
@@ -49,6 +50,13 @@ class TreeWalkTest {
     fun put(path: String, node: Node): Node {
       dir(path.substringBeforeLast('/')).children[path.substringAfterLast('/')] = node
       return node
+    }
+
+    /** What the tree's writer can do to a file it can name: give it a second name, [path]. */
+    fun hardLink(existing: String, path: String) {
+      val node = resolve(existing, false)!!
+      node.links++
+      put(path, node)
     }
 
     /**
@@ -94,6 +102,8 @@ class TreeWalkTest {
           is Link -> TreeOps.Kind.LINK
           is Fifo -> TreeOps.Kind.OTHER
         }
+
+    override fun links(entry: Handle) = entry.node.links
 
     override fun list(dir: Handle): List<String> {
       before("list", dir)
@@ -267,6 +277,42 @@ class TreeWalkTest {
     }
 
     assertEquals(mapOf("sub/f" to "prefs", "a" to "more prefs"), exported)
+  }
+
+  /** /data/prefs/pkg/sub/hard: a second name the module gave /outside/secret. */
+  private fun hardLinked(): Fs =
+      tree().apply { hardLink("/outside/secret", "/data/prefs/pkg/sub/hard") }
+
+  @Test
+  fun aHardLinkedFileIsNotHandedToTheModule() {
+    val fs = hardLinked()
+    fs.ownPrefs()
+
+    fs.assertOutsideUntouched()
+    assertEquals(uid, fs.resolve("/data/prefs/pkg/sub/f", false)!!.owner)
+  }
+
+  @Test
+  fun aHardLinkedFileIsNotRelabelled() {
+    val fs = hardLinked()
+    fs.relabel()
+
+    fs.assertOutsideUntouched()
+    assertEquals(context, fs.resolve("/data/prefs/pkg/sub/f", false)!!.label)
+  }
+
+  @Test
+  fun aHardLinkedFileIsNotShared() {
+    val fs = hardLinked()
+    fs.share()
+
+    fs.assertOutsideUntouched()
+    assertEquals(uid, fs.resolve("/data/prefs/pkg/sub/f", false)!!.owner)
+  }
+
+  @Test
+  fun aHardLinkedFileIsNotExported() {
+    assertEquals(mapOf("sub/f" to "prefs", "a" to "more prefs"), hardLinked().export())
   }
 
   @Test
