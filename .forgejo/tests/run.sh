@@ -314,17 +314,43 @@ fi
 
 
 # --- build step (module-ci.sh build): whatever the build user started is killed after the build,
-# failed or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the
-# test user may well be the build uid, and `kill -9 -1` would end this session).
-BW="$S/build-mode"; mkdir -p "$BW/bin"
+# failed or not. setpriv, kill and chown are stubs. A kill is only ever recorded, never run, not
+# even with signal 0: the test user may well be the build uid, and a real `kill -9 -1` ends every
+# process of that user on the host. The setpriv stub records the argv of a kill and refuses any
+# form but `kill -9 -- -1`; it runs only the build-user half of the script. Every build step goes
+# through build_step, which refuses to run unless both stubs are the ones on PATH.
+BW="$S/build-mode"; mkdir -p "$BW/bin" "$BW/proc-empty"
 cat > "$BW/bin/setpriv" <<'EOF'
 #!/bin/sh
-case " $* " in *kill*) echo "kill-requested $*" >> "$SETPRIV_LOG"; exit 0 ;; esac
+case " $* " in
+  *" kill "*)
+    echo "kill-requested $*" >> "$SETPRIV_LOG"
+    case " $* " in *" --clear-groups kill -9 -- -1 ") exit 0 ;; esac
+    echo "kill-refused $*" >> "$SETPRIV_LOG"; exit 1 ;;
+esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
-exec "$@"
+# the build user's environment holds none of this test's variables: the one command allowed is
+# checked from its own argv
+[ "$#" = 4 ] && [ "$1" = bash ] && [ "$2" = "$4/.forgejo/module-ci.sh" ] && [ "$3" = build-user ] && exec "$@"
+echo "setpriv stub: refused $*" >&2; exit 1
 EOF
+printf '#!/bin/sh\necho "kill-stub $*" >> "$SETPRIV_LOG"\nexit 1\n' > "$BW/bin/kill"
 printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
-chmod 755 "$BW/bin/setpriv" "$BW/bin/chown"
+chmod 755 "$BW/bin/setpriv" "$BW/bin/kill" "$BW/bin/chown"
+# build_step <workspace> [VAR=value...]: module-ci.sh build in <workspace> with the stubs first on
+# PATH, a fake /proc without processes and a short kill wait; rc in $rc, output in <workspace>/out.log
+build_step() {
+    local w="$1"; shift
+    rc=0
+    if [ "$(PATH="$BW/bin:$PATH" type -P setpriv)" != "$BW/bin/setpriv" ] \
+        || [ "$(PATH="$BW/bin:$PATH" type -P kill)" != "$BW/bin/kill" ]; then
+        bad "build step in $w: setpriv/kill stubs not first on PATH, not run"; rc=99; return 0
+    fi
+    : > "$w/setpriv.log"
+    (cd "$w" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" \
+        MODULE_CI_PROC="$BW/proc-empty" MODULE_CI_KILL_WAIT=2 "$@" SERVER_URL=https://forge.example \
+        REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+}
 build_case() {
     local name="$1" rc_want="$2" w="$BW/$1"
     mkdir -p "$w/.forgejo"
@@ -336,18 +362,13 @@ build_case() {
         printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$w/.forgejo/module-ci.conf"
     fi
     (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
-    : > "$w/setpriv.log"
-    if [ "$(PATH="$BW/bin:$PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
-        bad "build step $name: setpriv stub not first on PATH, not run"; return
-    fi
-    local rc=0
-    (cd "$w" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.example \
-        REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+    build_step "$w"; [ "$rc" = 99 ] && return
     local result=missing
     if [ "$name" = ok ]; then [ -f "$w/.ci-out/module.zip" ] && result=zip
     else grep -q "stub build failed" "$w/out.log" && result=stub-failure; fi
     if [ "$([ "$rc" = 0 ] && echo 0 || echo 1)" = "$rc_want" ] && [ "$result" != missing ] \
-        && ! grep -q "unbound variable" "$w/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$w/setpriv.log"; then
+        && ! grep -q "unbound variable" "$w/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$w/setpriv.log" \
+        && ! grep -qv '^kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1$' "$w/setpriv.log"; then
         ok "build step $name: exit as expected, build user's processes killed"
     else
         bad "build step $name (rc=$rc, $result, kills: $(grep -c kill-requested "$w/setpriv.log")): $(tail -n 2 "$w/out.log" | tr '\n' ' ')"
@@ -365,10 +386,7 @@ build_link_case() {
     cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
     printf 'build() { echo zip > "$OUT/module.zip"; T=%q; %s; }\n' "$t" "$body" > "$w/.forgejo/module-ci.conf"
     (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
-    : > "$w/setpriv.log"
-    local rc=0
-    (cd "$w" && env PATH="$BW/bin:$PATH" SETPRIV_LOG="$w/setpriv.log" SERVER_URL=https://forge.example \
-        REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$w") > "$w/out.log" 2>&1 || rc=$?
+    build_step "$w"; [ "$rc" = 99 ] && return
     if [ "$rc" != 0 ] && grep -qE 'is not a (regular file|directory)' "$w/out.log" \
         && [ "$(cat "$t")" = "secret line" ] && [ ! -e "$t.dir/desc" ] \
         && { [ -L "$w/.ci-out/desc" ] || ! grep -qs "secret line" "$w/.ci-out/desc"; }; then
