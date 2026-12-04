@@ -606,6 +606,33 @@ build = [i for i, s in enumerate(steps) if "module-ci.sh build src" in s]
 sys.exit(0 if len(test) == 1 and build and test[0] < build[0] and "secrets." not in steps[test[0]] else 1)
 PY
 
+# a tree the daemon walks gets no hard link from the module's own policy: the last rule on
+# file:link for each walked label and each domain that can write there is a deny
+python3 -I - "$ROOT/zygisk/module/sepolicy.rule" <<'PY' && ok "sepolicy.rule: no domain may hard-link an xposed_data or shell an xposed_file file" \
+    || bad "sepolicy.rule: a walked label still grants file link"
+import re, sys
+rules = []
+for line in open(sys.argv[1]):
+    line = line.split("#", 1)[0].strip()
+    m = re.match(r"(allow|deny)\s+(.*)$", line)
+    if not m:
+        continue
+    terms = re.findall(r"\{[^}]*\}|\S+", m.group(2))
+    if len(terms) != 4:
+        continue
+    rules.append((m.group(1), [t.strip("{}").split() for t in terms]))
+covers = lambda names, x: "*" in names or x in names
+def last(src, tgt):
+    state = None
+    for op, (s, t, c, p) in rules:
+        if covers(s, src) and covers(t, tgt) and covers(c, "file") and covers(p, "link"):
+            state = op
+    return state
+cases = [(d, "xposed_data") for d in ("untrusted_app", "shell", "isolated_app", "system_server", "platform_app")]
+cases.append(("shell", "xposed_file"))
+sys.exit(0 if all(last(d, t) in (None, "deny") for d, t in cases) else 1)
+PY
+
 # overlapping dispatches queue: a workflow-level concurrency group that does not cancel the run in progress
 python3 -I - "$ROOT/.forgejo/workflows/module-release.yml" <<'PY' && ok "module-release.yml: runs queue in one concurrency group" \
     || bad "module-release.yml: no workflow-level concurrency group with cancel-in-progress false"
