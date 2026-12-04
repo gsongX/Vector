@@ -5,6 +5,7 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.system.Os
 import android.util.Log
+import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -100,9 +101,7 @@ object CliSocketServer {
 
         if (log != null) {
           val response = CliResponse(success = true, isFdAttached = true)
-          writeFrame(output, VectorIPC.gson.toJson(response))
-
-          log.use {
+          sendAttached(log, { writeFrame(output, VectorIPC.gson.toJson(response)) }) {
             // Attach FD to the next write operation
             socket.setFileDescriptorsForSend(arrayOf(it.fileDescriptor))
             output.write(1) // Trigger byte to "carry" the ancillary FD data
@@ -126,3 +125,16 @@ object CliSocketServer {
     }
   }
 }
+
+/**
+ * Announces [resource] with [announce], then hands it to [attach], and closes it on every way out.
+ *
+ * The announcement is a write to a client that may already have hung up: opened before it and
+ * closed only after the attach, the log descriptor of a failed announcement stayed open until the
+ * collector reached it.
+ */
+internal fun <T : Closeable> sendAttached(resource: T, announce: () -> Unit, attach: (T) -> Unit) =
+    resource.use {
+      announce()
+      attach(it)
+    }
