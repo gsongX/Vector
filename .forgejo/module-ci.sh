@@ -110,10 +110,33 @@ if [ "$MODE" = build ]; then
         exec env ${drop[@]+"${drop[@]}"} setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups \
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
-    # nothing the build user started outlives the build, whether it failed or not. `--` ends the
+    # Nothing the build user started outlives the build, whether it failed or not. `--` ends the
     # options, so -1 is read as the pid by every kill(1): procps reads a bare `-1` through its
     # digit-option special case and util-linux as a pid, which both happen to give pid -1.
-    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
+    # SIGKILL is delivered, not waited for: the build user's processes are looked for until none
+    # is left, so nothing still writes OUT while root reads it. Every thread is looked at, not only
+    # the thread group leader: a leader that exited is a zombie while another thread still runs.
+    # MODULE_CI_PROC and MODULE_CI_KILL_WAIT (seconds) are for the offline tests.
+    proc="${MODULE_CI_PROC:-/proc}" wait_s="${MODULE_CI_KILL_WAIT:-30}" n=0
+    build_user_left() {
+        local s k v r st ids ru eu su
+        for s in "$proc"/[0-9]*/task/[0-9]*/status; do
+            st="" ids=""
+            { while read -r k v r; do
+                case "$k" in State:) st="$v" ;; Uid:) ids="$v $r" ;; esac
+            done < "$s"; } 2>/dev/null || continue
+            case "$st" in Z|X|"") continue ;; esac
+            read -r ru eu su r <<< "$ids"
+            if [ "$ru" = "$BUILD_UID" ] || [ "$eu" = "$BUILD_UID" ] || [ "$su" = "$BUILD_UID" ]; then return 0; fi
+        done
+        return 1
+    }
+    while :; do
+        setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
+        build_user_left || break
+        [ "$n" -lt "$wait_s" ] || die "processes of uid $BUILD_UID still run ${wait_s}s after the build (MODULE_CI_KILL_WAIT)"
+        n=$((n + 1)); sleep 1
+    done
     [ "${build_rc:-0}" = 0 ] || die "build failed"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,

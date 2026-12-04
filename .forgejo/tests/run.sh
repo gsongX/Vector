@@ -399,6 +399,38 @@ build_link_case desc-link 'ln -s "$T" "$OUT/desc"'
 build_link_case upstream-desc-link 'ln -s "$T" "$OUT/upstream-desc"'
 build_link_case out-link 'cp "$OUT/module.zip" "$T.dir/"; mv "$OUT" "$T.moved"; ln -s "$T.dir" "$OUT"'
 
+# After the kill the build step waits until no thread of the build uid is left: a fake /proc, each
+# entry <pid>/task/<tid>/status (and the leader's own <pid>/status, which a leader-only reader
+# would use). A live thread, including one behind a zombie leader, fails the step once the wait
+# is over; zombies and other users' threads do not hold it.
+fake_task() {  # fake_task <proc> <pid> <tid> <state> <uid>
+    mkdir -p "$1/$2/task/$3"
+    printf 'Name:\tjava\nState:\t%s (x)\nTgid:\t%s\nPid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$4" "$2" "$3" "$5" "$5" "$5" "$5" > "$1/$2/task/$3/status"
+    [ "$2" = "$3" ] && cp "$1/$2/task/$3/status" "$1/$2/status"
+    return 0
+}
+wait_case() {
+    local name="$1" want="$2" w="$BW/wait-$1" p="$BW/wait-$1.proc"; shift 2
+    mkdir -p "$w/.forgejo" "$p"
+    cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+    printf 'build() { echo zip > "$OUT/module.zip"; }\n' > "$w/.forgejo/module-ci.conf"
+    (cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
+    while [ $# -gt 0 ]; do fake_task "$p" $1; shift; done
+    build_step "$w" MODULE_CI_PROC="$p" MODULE_CI_KILL_WAIT=1; [ "$rc" = 99 ] && return
+    local got=pass
+    [ "$rc" = 0 ] || got=fail
+    if [ "$got" = "$want" ] && { [ "$want" = pass ] || grep -q 'processes of uid 1000 still run' "$w/out.log"; } \
+        && ! grep -qv '^kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1$' "$w/setpriv.log"; then
+        ok "build step waits for the build user: $name"
+    else
+        bad "build step waits for the build user: $name (got $got, want $want): $(tail -n 1 "$w/out.log")"
+    fi
+}
+wait_case "live thread of the build uid" fail "4242 4242 S 1000"
+wait_case "zombie leader, live second thread" fail "4242 4242 Z 1000" "4242 4243 R 1000"
+wait_case "zombies only" pass "4242 4242 Z 1000" "4242 4243 Z 1000"
+wait_case "other users only" pass "4242 4242 S 0" "4300 4300 R 2000"
+
 # --- module-release.yml: the job builds the dispatched commit even when main has moved since.
 # Runs the steps whose run text clones or calls `module-ci.sh build`, against a local bare repo
 # whose main has a commit after BASE_SHA. The fixture's .forgejo/module-ci.sh is a marker script
