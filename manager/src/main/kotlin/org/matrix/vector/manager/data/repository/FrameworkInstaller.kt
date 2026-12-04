@@ -159,9 +159,10 @@ class FrameworkInstaller(
      * [FlashStep.Idle], after it has deleted the part of the zip it had written and at the moment
      * it has actually stopped, which is the only moment at which saying so is true.
      *
-     * A press from anywhere else is a no-op: [transfer] is cleared the moment the transfer returns,
-     * and a press that beats it there by a hair finds a call that has already delivered every byte
-     * it was asked for. Either way the flash goes ahead, which is what "too late" has to mean.
+     * A press from anywhere else is a no-op: [transfer] is cleared once the downloaded zip has been
+     * checked. A press that lands after the last byte but before that, while the zip is hashed
+     * against the release digest and the bar still offers Cancel, marks the finished call as
+     * cancelled, and the check after the hash calls the flash off (see downloadedIntact).
      */
     fun cancelDownload() {
         // OkHttp's cancel closes the socket from under the read, so the transfer returns at once
@@ -274,14 +275,10 @@ class FrameworkInstaller(
                         }
                     }
                 }
-                // Flashed as root, so a release that states a digest gets exactly that file.
-                if (sha256 != null) {
-                    val got = sha256Hex(target)
-                    if (got != sha256) {
-                        throw IOException(
-                            "sha256 of the downloaded zip is $got, the release states $sha256"
-                        )
-                    }
+                // Flashed as root: a release that states a digest gets exactly that file, and a
+                // Cancel pressed while it was hashed calls the flash off.
+                if (!downloadedIntact(target, sha256) { call.isCanceled() }) {
+                    throw DownloadAbandoned()
                 }
                 target
             } catch (e: Throwable) {
@@ -303,19 +300,6 @@ class FrameworkInstaller(
                 transfer = null
             }
         }
-
-    private fun sha256Hex(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(DOWNLOAD_BUFFER)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                digest.update(buffer, 0, read)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) }
-    }
 
     /**
      * Runs the daemon-side install and suspends until it reports an exit code.
@@ -382,6 +366,37 @@ internal fun frameworkDownloadCall(client: OkHttpClient, url: String): Call {
     require(url.startsWith("https://", ignoreCase = true)) { "not an https url" }
     val noStore = CacheControl.Builder().noStore().build()
     return httpsOnly(client).newCall(Request.Builder().url(url).cacheControl(noStore).build())
+}
+
+/**
+ * The checks between a finished transfer and the flash, which runs as root.
+ *
+ * A release that states a digest gets exactly that file: any other content throws. Then whether
+ * the download was called off: the bar offers Cancel until the transfer is put away, and hashing
+ * a zip of tens of megabytes takes long enough for a press to land on a call that has already
+ * delivered every byte; OkHttp marks such a call cancelled all the same. False means called off.
+ */
+internal fun downloadedIntact(target: File, sha256: String?, cancelled: () -> Boolean): Boolean {
+    if (sha256 != null) {
+        val got = sha256Hex(target)
+        if (got != sha256) {
+            throw IOException("sha256 of the downloaded zip is $got, the release states $sha256")
+        }
+    }
+    return !cancelled()
+}
+
+private fun sha256Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read == -1) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 /** [client] without the redirects that switch between https and http. */
