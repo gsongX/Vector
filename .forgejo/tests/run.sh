@@ -483,6 +483,39 @@ else
     bad "release step: regular() accepts a hard link, a soft link, or not a plain file"
 fi
 
+# An upstream branch that cannot be fetched (renamed upstream) stops both steps with an error that
+# names the setting, before anything is built. Upstream is a local bare repo with master only.
+UPS="$BW/upstream.git"; git init -q --bare "$UPS"
+git -C "$BW" init -q upstream-seed && git -C "$BW/upstream-seed" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m up \
+    && git -C "$BW/upstream-seed" push -q "$UPS" HEAD:refs/heads/master
+w="$BW/renamed"; mkdir -p "$w/.forgejo"
+cp "$ROOT/.forgejo/module-ci.sh" "$w/.forgejo/"
+printf 'UPSTREAM_URL=%q\nUPSTREAM_BRANCH=renamed\nbuild() { echo zip > "$OUT/module.zip"; }\n' "file://$UPS" > "$w/.forgejo/module-ci.conf"
+(cd "$w" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t)
+build_step "$w"
+if [ "$rc" != 0 ] && [ "$rc" != 99 ] && grep -q "ERROR: upstream branch 'renamed' of file://.* cannot be fetched: check UPSTREAM_BRANCH" "$w/out.log" \
+    && [ ! -e "$w/.ci-out/module.zip" ]; then
+    ok "build step: an upstream branch that cannot be fetched is named, nothing built"
+else
+    bad "build step: unfetchable upstream branch (rc=$rc): $(tail -n 1 "$w/out.log")"
+fi
+# the release step's fetch, cut from module-ci.sh with its error branch
+RF="$S/release-fetch"; mkdir -p "$RF"
+{
+    echo 'set -euo pipefail'
+    sed -n '/^die() {/p' "$ROOT/.forgejo/module-ci.sh"
+    printf 'UPSTREAM_URL=%q UPSTREAM_BRANCH=renamed BASE_SHA=0123456789abcdef0123456789abcdef01234567\n' "file://$UPS"
+    awk '/^    git fetch -q "\$UPSTREAM_URL" "\$UPSTREAM_BRANCH"/ { print; getline; if ($0 ~ /^ +\|\| die/) print; exit }' "$ROOT/.forgejo/module-ci.sh"
+    echo 'echo "fetched"'
+} > "$RF/fetch.sh"
+git -C "$RF" init -q repo
+if grep -q 'git fetch -q "$UPSTREAM_URL"' "$RF/fetch.sh" && ! (cd "$RF/repo" && bash "$RF/fetch.sh") > "$RF/out" 2>&1 \
+    && grep -q "ERROR: upstream branch 'renamed' of file://.* cannot be fetched: check UPSTREAM_BRANCH" "$RF/out"; then
+    ok "release step: an upstream branch that cannot be fetched is named"
+else
+    bad "release step: unfetchable upstream branch: $(tail -n 1 "$RF/out" 2>/dev/null)"
+fi
+
 # After the kill the build step waits until no thread of the build uid is left: a fake /proc, each
 # entry <pid>/task/<tid>/status (and the leader's own <pid>/status, which a leader-only reader
 # would use). A live thread, including one behind a zombie leader, fails the step once the wait

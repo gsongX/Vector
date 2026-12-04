@@ -75,7 +75,8 @@ if [ "$MODE" = build ]; then
     SRC_SHA="$BASE_SHA" UP_SHA="" DESC=""
     if ! declare -F prebuilt >/dev/null && [ -n "$UPSTREAM_URL" ]; then
         log "merging $UPSTREAM_URL $UPSTREAM_BRANCH"
-        git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
+        git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH" \
+            || die "upstream branch '$UPSTREAM_BRANCH' of $UPSTREAM_URL cannot be fetched: check UPSTREAM_BRANCH in .forgejo/module-ci.conf"
         UP_SHA="$(git rev-parse FETCH_HEAD)"
         UP_NAME="${UPSTREAM_URL#https://github.com/}"; UP_NAME="${UP_NAME%.git}"
         if git merge-base --is-ancestor "$UP_SHA" HEAD; then
@@ -195,7 +196,8 @@ DESC="$(head -c 200 "$OUT/desc" | head -n1 | tr -cd '[:print:]')"
 [[ "$SRC_SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad source sha"
 if [ "$SRC_SHA" != "$BASE_SHA" ]; then
     [[ "$UP_SHA" =~ ^[0-9a-f]{40}$ ]] || die "bad upstream sha"
-    git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH"
+    git fetch -q "$UPSTREAM_URL" "$UPSTREAM_BRANCH" \
+        || die "upstream branch '$UPSTREAM_BRANCH' of $UPSTREAM_URL cannot be fetched: check UPSTREAM_BRANCH in the conf of $BASE_SHA"
     git merge-base --is-ancestor "$UP_SHA" FETCH_HEAD || die "$UP_SHA is not on upstream $UPSTREAM_BRANCH"
     regular "$OUT/merge.bundle"
     git fetch -q "$OUT/merge.bundle" "main:refs/ci/merge"
