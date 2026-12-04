@@ -389,7 +389,7 @@ build_link_case() {
     build_step "$w"; [ "$rc" = 99 ] && return
     if [ "$rc" != 0 ] && grep -qE 'is not a (regular file|directory)' "$w/out.log" \
         && [ "$(cat "$t")" = "secret line" ] && [ ! -e "$t.dir/desc" ] \
-        && { [ -L "$w/.ci-out/desc" ] || ! grep -qs "secret line" "$w/.ci-out/desc"; }; then
+        && { [ -L "$w/.ci-out/desc" ] || [ "$w/.ci-out/desc" -ef "$t" ] || ! grep -qs "secret line" "$w/.ci-out/desc"; }; then
         ok "build step $name: refused, no file outside OUT read or written"
     else
         bad "build step $name (rc=$rc): $(tail -n 1 "$w/out.log")"
@@ -398,6 +398,25 @@ build_link_case() {
 build_link_case desc-link 'ln -s "$T" "$OUT/desc"'
 build_link_case upstream-desc-link 'ln -s "$T" "$OUT/upstream-desc"'
 build_link_case out-link 'cp "$OUT/module.zip" "$T.dir/"; mv "$OUT" "$T.moved"; ln -s "$T.dir" "$OUT"'
+# a hard link passes a regular-file test: root's write of desc would land in the linked file
+build_link_case desc-hardlink 'ln "$T" "$OUT/desc"'
+build_link_case upstream-desc-hardlink 'ln "$T" "$OUT/upstream-desc"'
+build_link_case module-zip-hardlink 'rm "$OUT/module.zip"; ln "$T" "$OUT/module.zip"'
+# the release step reads src, desc, module.zip and merge.bundle from OUT through regular():
+# cut from module-ci.sh with what it calls
+RG="$S/release-regular"; mkdir -p "$RG"
+{
+    echo 'set -euo pipefail'
+    sed -n '/^die() {/p; /^single_file() {/p; /^regular() {/p' "$ROOT/.forgejo/module-ci.sh"
+    echo 'regular "$1"'
+} > "$RG/regular.sh"
+printf 'build output\n' > "$RG/plain"; printf 'other file\n' > "$RG/other"; ln "$RG/other" "$RG/hard"; ln -s "$RG/other" "$RG/soft"
+if grep -q '^regular() {' "$RG/regular.sh" && bash "$RG/regular.sh" "$RG/plain" 2>/dev/null \
+    && ! bash "$RG/regular.sh" "$RG/hard" 2>/dev/null && ! bash "$RG/regular.sh" "$RG/soft" 2>/dev/null; then
+    ok "release step: a build result that is a hard or soft link is refused"
+else
+    bad "release step: regular() accepts a hard link, a soft link, or not a plain file"
+fi
 
 # After the kill the build step waits until no thread of the build uid is left: a fake /proc, each
 # entry <pid>/task/<tid>/status (and the leader's own <pid>/status, which a leader-only reader

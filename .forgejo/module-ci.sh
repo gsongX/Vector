@@ -49,6 +49,10 @@ sedq() { printf '%s' "$1" | sed 's/[\\|&]/\\&/g'; }  # text for the replacement 
 jget() { python3 -I -c 'import json,sys;d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d[int(k)] if k.isdigit() else d[k]
 print(d)' "$1"; }
+# A build result in OUT: a regular file, not a link, and its only name. OUT belongs to the build
+# user, and a hard link it made there to another file would turn root's read or write of the
+# result into a read or write of that file.
+single_file() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ]; }
 pack_paths() { (cd "$WORK" && zip -qr9 -X "$OUT/module.zip" "$@" -x '*/.gitkeep'); }
 load_conf() {
     UPSTREAM_URL="" UPSTREAM_BRANCH="" ZIP_PREFIX="${REPOSITORY#*/}" VERSION_CODE_FLOOR=0 VERSION_CODE_OFFSET=0
@@ -143,7 +147,7 @@ if [ "$MODE" = build ]; then
     # for each name, nothing or a regular file are used.
     [ -d "$OUT" ] && [ ! -L "$OUT" ] || die "$OUT is not a directory"
     for f in module.zip upstream-desc desc; do
-        [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || [ -f "$OUT/$f" ]; } || die "$OUT/$f is not a regular file"
+        [ ! -L "$OUT/$f" ] && { [ ! -e "$OUT/$f" ] || single_file "$OUT/$f"; } || die "$OUT/$f is not a regular file (or has another link)"
     done
     [ -f "$OUT/module.zip" ] || die "build left no $OUT/module.zip"
     [ -f "$OUT/upstream-desc" ] && DESC="$(head -n1 "$OUT/upstream-desc")"
@@ -184,7 +188,7 @@ git show "$BASE_SHA:.forgejo/module-ci.conf" > "$REL/module-ci.conf"
 load_conf "$REL/module-ci.conf"
 
 # build results are data owned by the build user: regular files only, checked before use
-regular() { [ -f "$1" ] && [ ! -L "$1" ] || die "$1 is not a regular file"; }
+regular() { single_file "$1" || die "$1 is not a regular file (or has another link)"; }
 regular "$OUT/src"; regular "$OUT/desc"; regular "$OUT/module.zip"
 { read -r SRC_SHA; read -r UP_SHA; } < "$OUT/src"
 DESC="$(head -c 200 "$OUT/desc" | head -n1 | tr -cd '[:print:]')"
