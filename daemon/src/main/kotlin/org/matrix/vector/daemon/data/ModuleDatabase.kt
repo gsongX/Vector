@@ -289,7 +289,16 @@ object ModuleDatabase {
     return changed
   }
 
-  fun setModuleScope(packageName: String, scope: MutableList<ScopeEntry>): Boolean {
+  /**
+   * Replaces the scope of [packageName] with [scope] and, unless [enable] is false, turns the module
+   * on with it. Only adding a newly installed app to a module that includes new apps passes false:
+   * that is not the user choosing the module, and a module they turned off stays off.
+   */
+  fun setModuleScope(
+      packageName: String,
+      scope: MutableList<ScopeEntry>,
+      enable: Boolean = true,
+  ): Boolean {
     // The framework's own row holds its preferences, not a module; a scope written to it would only
     // be rows nothing reads.
     if (packageName == "lspd") return false
@@ -308,7 +317,7 @@ object ModuleDatabase {
     var enabled = false
     db.beginTransaction()
     try {
-      enabled = writeEnabled(db, packageName)
+      enabled = enable && writeEnabled(db, packageName)
       val mid =
           db.compileStatement("SELECT mid FROM modules WHERE module_pkg_name = ?")
               .apply { bindString(1, packageName) }

@@ -371,20 +371,15 @@ object VectorService : IVectorDaemon.Stub() {
             // Only the modules auto-including in the user this app arrived in. Asked without
             // one, an app installed in a work profile landed in the scope of a module configured
             // only for the owner.
-            ModuleDatabase.modulesIncludingNewApps(userId).forEach { xposedModule ->
-              val scopeList = ModuleDatabase.getModuleScope(xposedModule) ?: mutableListOf()
-
-              val newScope =
-                  ScopeEntry().apply {
-                    this.packageName = moduleName
-                    this.userId = userId
-                  }
-
-              scopeList.add(newScope)
-              if (!ModuleDatabase.setModuleScope(xposedModule, scopeList)) {
-                Log.e(TAG, "Failed to auto-include $moduleName for $xposedModule")
-              }
-            }
+            includeNewApp(
+                    ModuleDatabase.modulesIncludingNewApps(userId),
+                    moduleName,
+                    userId,
+                    ModuleDatabase::getModuleScope,
+                ) { module, scope, enable ->
+                  ModuleDatabase.setModuleScope(module, scope, enable)
+                }
+                .forEach { Log.e(TAG, "Failed to auto-include $moduleName for $it") }
           }
         }
       }
@@ -633,3 +628,27 @@ internal fun packageEventTargets(installedManagerVerified: Boolean): List<String
     if (installedManagerVerified)
         listOf(BuildConfig.MANAGER_INJECTED_PKG_NAME, BuildConfig.DEFAULT_MANAGER_PACKAGE_NAME)
     else listOf(BuildConfig.MANAGER_INJECTED_PKG_NAME)
+
+/**
+ * Adds [packageName], just installed in [userId], to the scope of each of [modules] (those that
+ * include new apps in that user) through [write], and answers the modules whose write failed.
+ *
+ * The module is not turned on by it: the switch promises new apps in the scope, and a module the
+ * user turned off would otherwise come back on with the next app installed.
+ */
+internal fun includeNewApp(
+    modules: List<String>,
+    packageName: String,
+    userId: Int,
+    scopeOf: (String) -> MutableList<ScopeEntry>?,
+    write: (module: String, scope: MutableList<ScopeEntry>, enable: Boolean) -> Boolean,
+): List<String> =
+    modules.filterNot { module ->
+      val scope = scopeOf(module) ?: mutableListOf()
+      scope.add(
+          ScopeEntry().apply {
+            this.packageName = packageName
+            this.userId = userId
+          })
+      write(module, scope, false)
+    }
