@@ -125,7 +125,9 @@ object ConfigCache {
         }
     synchronized(this) { state = state.copy(miscPath = path) }
     // uninstall.sh has no database access; this plain copy is how it finds the directory to remove
-    runCatching { FileSystem.basePath.resolve("misc_path").toFile().writeText("$path\n") }
+    runCatching {
+          recordMiscPath(FileSystem.basePath.resolve("misc_path").toFile(), path.toString())
+        }
         .onFailure { Log.w(TAG, "Failed to record the misc path", it) }
 
     runCatching {
@@ -640,4 +642,18 @@ object ConfigCache {
     }
     return path.toString()
   }
+}
+
+/**
+ * Puts the line [path] in [record] unless it already holds exactly that.
+ *
+ * uninstall.sh reads the record before any daemon runs. Rewritten in place on every start, a stop
+ * between the truncate and the write left it empty or cut, and an uninstall at the next boot then
+ * refused it and kept the misc directory. The path changes only when it is first chosen, so after
+ * that nothing is written; a record that is absent, unreadable or different is written again.
+ */
+internal fun recordMiscPath(record: File, path: String) {
+  val line = "$path\n"
+  if (runCatching { record.readText() }.getOrNull() == line) return
+  record.writeText(line)
 }
