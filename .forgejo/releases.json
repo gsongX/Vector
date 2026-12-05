@@ -1,5 +1,24 @@
 [
   {
+    "id": 3404,
+    "tag_name": "v2.2-3404-081a84da-ivangotoy-Vector-ci12",
+    "name": "Vector v2.2 (3404-081a84da-ivangotoy-Vector)-ci12",
+    "prerelease": false,
+    "target_commitish": "081a84da31ae1f99d500353d38a84a26a478edf7",
+    "published_at": "2026-12-05T15:14:16Z",
+    "html_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/tag/v2.2-3404-081a84da-ivangotoy-Vector-ci12",
+    "body": "Built by module-release #12 from 081a84da31ae (JingMatrix/Vector@master 7afa2b83a37c).\nversionCode 3404\nsha256 64f7e0a00a2bbcef4bfca86c8add22790d005a9f73471057c71a7060ccab295d  Vector-v2.2-3404-081a84da-ivangotoy-Vector-ci12.zip\nupdateJson https://git.digtvbg.com/ivangotoy/Vector/raw/branch/main/.forgejo/update.json",
+    "assets": [
+      {
+        "id": 3404,
+        "name": "Vector-v2.2-3404-Release.zip",
+        "size": 7543710,
+        "browser_download_url": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3404-081a84da-ivangotoy-Vector-ci12/Vector-v2.2-3404-081a84da-ivangotoy-Vector-ci12.zip",
+        "digest": "sha256:64f7e0a00a2bbcef4bfca86c8add22790d005a9f73471057c71a7060ccab295d"
+      }
+    ]
+  },
+  {
     "id": 3396,
     "tag_name": "v2.2-3396-a5075aed-ivangotoy-Vector-ci11",
     "name": "Vector v2.2 (3396-a5075aed-ivangotoy-Vector)-ci11",
