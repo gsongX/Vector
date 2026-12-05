@@ -346,8 +346,9 @@ EOF
 chmod 755 "$VF/bin/curl"
 # vf_page <case> <page> <json>
 vf_page() { mkdir -p "$VF/$1/pages"; printf '%s' "$3" > "$VF/$1/pages/$2.json"; }
-rel_json() {  # rel_json <id> <published_at> <versionCode or -> [draft]
-    local body="Built by module-release #1 from 0123456789ab (fork main).\\nversionCode $3\\nsha256 x  y.zip"
+rel_json() {  # rel_json <id> <published_at> <versionCode or -> [draft] [line end, default \n]
+    local nl="${5:-\\n}"
+    local body="Built by module-release #1 from 0123456789ab (fork main).${nl}versionCode $3${nl}sha256 x  y.zip"
     [ "$3" = - ] && body="hand-made release"
     printf '{"id": %s, "tag_name": "v%s", "draft": %s, "published_at": "%s", "body": "%s"}' "$1" "$1" "${4:-false}" "$2" "$body"
 }
@@ -382,6 +383,14 @@ else
     vf_page page2 1 "[$(rel_json 10 2026-01-01T10:00:00Z 3300), $(rel_json 13 2026-03-01T10:00:00Z 9999 true)]"
     vf_page page2 2 "[$(rel_json 12 2026-02-01T10:00:00Z 3384)]"
     vf_case page2 3384 fail "does not exceed 3384"
+    # equal publish times: the later release (higher id) is the newest, wherever the list puts it
+    vf_page tie 1 "[$(rel_json 11 2026-01-02T10:00:00Z 3364), $(rel_json 12 2026-01-02T10:00:00Z 3384)]"
+    vf_case tie 3370 fail "does not exceed 3384"
+    # a body saved with CRLF line ends still records its versionCode
+    vf_page crlf 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384 false '\r\n')]"
+    vf_case crlf 3390 pass
+    vf_page crlf-equal 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384 false '\r\n')]"
+    vf_case crlf-equal 3384 fail "does not exceed 3384"
     grep -q 'page=3' "$VF/page2/rel/calls" && ok "versionCode floor: list read until the first empty page" \
         || bad "versionCode floor: list not read to the first empty page ($(tr '\n' ' ' < "$VF/page2/rel/calls"))"
     vf_case empty 1 pass
@@ -543,9 +552,11 @@ fi
 # entry <pid>/task/<tid>/status (and the leader's own <pid>/status, which a leader-only reader
 # would use). A live thread, including one behind a zombie leader, fails the step once the wait
 # is over; zombies and other users' threads do not hold it.
-fake_task() {  # fake_task <proc> <pid> <tid> <state> <uid>
+fake_task() {  # fake_task <proc> <pid> <tid> <state> <uid>[,<euid>,<suid>] (one uid fills every field)
+    local ru eu su
+    IFS=, read -r ru eu su <<< "$5"
     mkdir -p "$1/$2/task/$3"
-    printf 'Name:\tjava\nState:\t%s (x)\nTgid:\t%s\nPid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$4" "$2" "$3" "$5" "$5" "$5" "$5" > "$1/$2/task/$3/status"
+    printf 'Name:\tjava\nState:\t%s (x)\nTgid:\t%s\nPid:\t%s\nUid:\t%s\t%s\t%s\t%s\n' "$4" "$2" "$3" "$ru" "${eu:-$ru}" "${su:-$ru}" "${su:-$ru}" > "$1/$2/task/$3/status"
     [ "$2" = "$3" ] && cp "$1/$2/task/$3/status" "$1/$2/status"
     return 0
 }
@@ -570,6 +581,9 @@ wait_case "live thread of the build uid" fail "4242 4242 S 1000"
 wait_case "zombie leader, live second thread" fail "4242 4242 Z 1000" "4242 4243 R 1000"
 wait_case "zombies only" pass "4242 4242 Z 1000" "4242 4243 Z 1000"
 wait_case "other users only" pass "4242 4242 S 0" "4300 4300 R 2000"
+# a thread another user started that runs as the build user (effective or saved uid) holds it too
+wait_case "effective uid of the build user" fail "4242 4242 S 0,1000,0"
+wait_case "saved uid of the build user" fail "4242 4242 S 0,0,1000"
 
 # --- module-release.yml: the job builds the dispatched commit even when main has moved since.
 # Runs the steps whose run text clones or calls `module-ci.sh build`, against a local bare repo
