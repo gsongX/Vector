@@ -103,7 +103,14 @@ class TreeWalkTest {
           is Fifo -> TreeOps.Kind.OTHER
         }
 
-    override fun links(entry: Handle) = entry.node.links
+    /**
+     * A directory's count as the kernel keeps it: its name, its own "." and each subdirectory's "..",
+     * so never 1. Another node counts its names.
+     */
+    override fun links(entry: Handle) =
+        entry.node.let { node ->
+          if (node is Dir) 2L + node.children.values.count { it is Dir } else node.links
+        }
 
     override fun list(dir: Handle): List<String> {
       before("list", dir)
@@ -313,6 +320,30 @@ class TreeWalkTest {
   @Test
   fun aHardLinkedFileIsNotExported() {
     assertEquals(mapOf("sub/f" to "prefs", "a" to "more prefs"), hardLinked().export())
+  }
+
+  @Test
+  fun aHardLinkedFifoIsNotHandedToTheModule() {
+    val fs = tree()
+    val fifo = fs.put("/outside/fifo", Fifo())
+    fs.hardLink("/outside/fifo", "/data/prefs/pkg/sub/fifo")
+    fs.ownPrefs()
+
+    assertEquals(0, fifo.owner)
+    assertEquals("700".toInt(8), fifo.mode)
+    assertEquals(uid, fs.resolve("/data/prefs/pkg/pipe", false)!!.owner)
+  }
+
+  @Test
+  fun aRootThatIsAFileExportsNothing() {
+    val fs = tree()
+    val ops = Handles(fs, null)
+    val exported = LinkedHashMap<String, String>()
+    ops.exportTree(ops.openRoot("/data/prefs/pkg/a")!!) { relative, read ->
+      exported[relative] = read().readBytes().decodeToString()
+    }
+
+    assertEquals(emptyMap<String, String>(), exported)
   }
 
   @Test
