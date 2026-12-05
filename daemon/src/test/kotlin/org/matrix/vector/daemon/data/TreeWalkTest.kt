@@ -104,8 +104,8 @@ class TreeWalkTest {
         }
 
     /**
-     * A directory's count as the kernel keeps it: its name, its own "." and each subdirectory's "..",
-     * so never 1. Another node counts its names.
+     * A directory's count as the kernel keeps it: its name, its own "." and each subdirectory's
+     * "..", so never 1. Another node counts its names.
      */
     override fun links(entry: Handle) =
         entry.node.let { node ->

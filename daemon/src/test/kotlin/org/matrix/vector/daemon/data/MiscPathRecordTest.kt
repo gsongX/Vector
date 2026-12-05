@@ -6,7 +6,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The misc_path record uninstall.sh reads is written only when it does not already say the path. */
+/**
+ * The misc_path record uninstall.sh reads is written only when it does not already say the path.
+ */
 class MiscPathRecordTest {
   @get:Rule val dir = TemporaryFolder()
 
