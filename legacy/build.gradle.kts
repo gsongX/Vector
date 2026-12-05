@@ -16,4 +16,5 @@ dependencies {
     compileOnly(libs.androidx.annotation)
     compileOnly(projects.hiddenapi.stubs)
     testImplementation(libs.junit)
+    testImplementation(projects.external.axml)
 }
