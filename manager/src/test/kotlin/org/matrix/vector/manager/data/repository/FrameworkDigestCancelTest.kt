@@ -56,6 +56,20 @@ class FrameworkDigestCancelTest {
         assertFalse(downloadedIntact(file, null) { call.isCanceled() })
     }
 
+    /**
+     * The press that matters lands during the hash, so the call is asked after it. Seen from here:
+     * with the call cancelled and a digest that does not match, the hash has already thrown.
+     */
+    @Test
+    fun theCancelIsReadAfterTheHash() {
+        val file = zip()
+        val call = finishedCall()
+        call.cancel()
+        assertThrows(IOException::class.java) {
+            downloadedIntact(file, "0".repeat(64)) { call.isCanceled() }
+        }
+    }
+
     @Test
     fun anIntactZipNobodyCancelledIsFlashed() {
         val file = zip()
