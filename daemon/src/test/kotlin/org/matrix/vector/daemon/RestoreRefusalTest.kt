@@ -27,6 +27,12 @@ class RestoreRefusalTest {
   }
 
   @Test
+  fun aShortFileThatStartsLikeADatabaseIsRefused() {
+    val start = "SQLite format 3\u0000".toByteArray() + ByteArray(34)
+    assertNotNull(restoreRefusal(dir.newFile().apply { writeBytes(start) }))
+  }
+
+  @Test
   fun aVersionTheDowngradeWouldWipeIsRefused() {
     assertNotNull(restoreRefusal(database(6)))
     assertNotNull(restoreRefusal(database(100)))

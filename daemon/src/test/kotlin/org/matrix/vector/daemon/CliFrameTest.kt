@@ -32,9 +32,13 @@ class CliFrameTest {
   fun lengthOutsideTheLimitIsRefused() {
     for (size in listOf(-1, MAX_FRAME_BYTES + 1)) {
       val bytes = ByteArrayOutputStream().also { DataOutputStream(it).writeInt(size) }.toByteArray()
-      assertThrows(IOException::class.java) {
-        readFrame(DataInputStream(ByteArrayInputStream(bytes)))
-      }
+      // The bound's own refusal: an end of stream is an IOException too, and the stream holds no
+      // more than the length.
+      val e =
+          assertThrows(IOException::class.java) {
+            readFrame(DataInputStream(ByteArrayInputStream(bytes)))
+          }
+      assertEquals("Refusing a message of $size bytes", e.message)
     }
   }
 }
