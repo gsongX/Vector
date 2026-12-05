@@ -13,6 +13,7 @@ import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -22,8 +23,13 @@ import org.junit.Test
 class StoreCompleteTest {
     private val name = "com.example.module"
 
+    /** Installed too; the mirror answered for its record, which is older than its entry. */
+    private val trailing = "com.example.trailing"
+
     private val page =
         """{"pageCount":1,"modules":[{"name":"$name","latestRelease":"50-2.0",""" +
+            """"latestReleaseTime":"2026-03-02T00:00:00Z"},""" +
+            """{"name":"$trailing","latestRelease":"50-2.0",""" +
             """"latestReleaseTime":"2026-03-02T00:00:00Z"}]}"""
 
     // Ahead of the entry: the module released again between the page and the record being read.
@@ -31,6 +37,11 @@ class StoreCompleteTest {
         """{"name":"$name","latestRelease":"51-2.1","latestReleaseTime":"2026-03-05T00:00:00Z",""" +
             """"releases":[{"name":"51-2.1","tagName":"51-2.1","releaseAssets":[""" +
             """{"name":"m-51.apk","downloadUrl":"https://example.com/m-51.apk"}]}]}"""
+
+    private val trailingDetail =
+        """{"name":"$trailing","latestRelease":"49-1.9","latestReleaseTime":"2026-02-20T00:00:00Z",""" +
+            """"releases":[{"name":"49-1.9","tagName":"49-1.9","releaseAssets":[""" +
+            """{"name":"t-49.apk","downloadUrl":"https://example.com/t-49.apk"}]}]}"""
 
     /** No mirror list; one site page; the detail record. Nothing reaches a network. */
     private val client =
@@ -43,6 +54,7 @@ class StoreCompleteTest {
                         when {
                             url.endsWith("/module-list/1.json") -> page
                             url.endsWith("/module/$name.json") -> detail
+                            url.endsWith("/module/$trailing.json") -> trailingDetail
                             else -> null
                         }
                     Response.Builder()
@@ -60,8 +72,9 @@ class StoreCompleteTest {
     fun anInstalledModuleTakesReleasesFromARecordAheadOfItsEntry() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val repository =
-                StoreRepository(client, scope, { _, _, _ -> }) { mapOf(name to RepoVersion(49, "1.9")) }
+            val installed =
+                mapOf(name to RepoVersion(49, "1.9"), trailing to RepoVersion(48, "1.8"))
+            val repository = StoreRepository(client, scope, { _, _, _ -> }) { installed }
             val tags = runBlocking {
                 repository.refreshInstalled()
                 repository.refresh(force = false)
@@ -69,12 +82,13 @@ class StoreCompleteTest {
                     repository.catalog
                         .first { catalog -> catalog.modules.any { !it.releases.isNullOrEmpty() } }
                         .modules
-                        .single()
-                        .releases
-                        ?.map { it.tagName }
+                        .associate { module -> module.name to module.releases?.map { it.tagName } }
                 }
             }
-            assertEquals(listOf("51-2.1"), tags)
+            assertEquals(listOf("51-2.1"), tags[name])
+            // Both records arrive in the one pass that completes the catalogue: a record that
+            // trails its entry is not laid over it.
+            assertTrue("${tags[trailing]}", tags[trailing].isNullOrEmpty())
         } finally {
             scope.cancel()
         }
