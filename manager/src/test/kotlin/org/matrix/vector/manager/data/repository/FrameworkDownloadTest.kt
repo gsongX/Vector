@@ -1,6 +1,10 @@
 package org.matrix.vector.manager.data.repository
 
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -27,5 +31,32 @@ class FrameworkDownloadTest {
     @Test
     fun aRedirectToHttpIsNotFollowed() {
         assertFalse(httpsOnly(client).followSslRedirects)
+    }
+
+    /** The call the download runs is the one that keeps to https, whatever client it is given. */
+    @Test
+    fun theDownloadCallDoesNotFollowARedirectToHttp() {
+        var followsSslRedirects: Boolean? = null
+        val recording =
+            OkHttpClient.Builder()
+                .addInterceptor(
+                    Interceptor { chain ->
+                        followsSslRedirects = chain.followSslRedirects
+                        Response.Builder()
+                            .request(chain.request())
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("fixture")
+                            .body(ByteArray(0).toResponseBody())
+                            .build()
+                    },
+                )
+                .build()
+
+        frameworkDownloadCall(recording, "https://example.com/Vector-v2.2-3300-Release.zip")
+            .execute()
+            .close()
+
+        assertEquals(false, followsSslRedirects)
     }
 }
