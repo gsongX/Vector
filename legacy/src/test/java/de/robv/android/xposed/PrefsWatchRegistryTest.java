@@ -1,10 +1,13 @@
 package de.robv.android.xposed;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.WatchEvent;
@@ -78,5 +81,21 @@ public class PrefsWatchRegistryTest {
         assertTrue(second.isValid());
         assertEquals(2, opened.size());
         assertEquals(Collections.singletonList("A"), registry.forEvent(second, "a.xml"));
+        // The first service was closed when its last watcher left, not leaked.
+        assertThrows(ClosedWatchServiceException.class, () -> opened.get(0).poll());
+    }
+
+    @Test
+    public void theLastWatcherOfADirectoryCancelsItsKeyAndLeavesTheOthers() throws Exception {
+        PrefsWatchRegistry<String> registry = new PrefsWatchRegistry<>();
+        WatchKey a = register(registry, tmp.newFolder("one").toPath().resolve("a.xml"), "A");
+        WatchKey b = register(registry, tmp.newFolder("two").toPath().resolve("b.xml"), "B");
+
+        registry.unregister(a, "A");
+
+        assertFalse("the key of a directory nobody watches is cancelled", a.isValid());
+        assertTrue("the other directory is still watched", b.isValid());
+        assertEquals(1, opened.size());
+        assertEquals(Collections.singletonList("B"), registry.forEvent(b, "b.xml"));
     }
 }
