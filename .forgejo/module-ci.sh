@@ -170,11 +170,16 @@ trap 'rm -rf "$AUTH_DIR"' EXIT
 AUTH_H="$AUTH_DIR/header"
 (umask 077; printf 'Authorization: token %s\n' "$RELEASE_TOKEN" > "$AUTH_H")
 auth() { printf 'Authorization: token %s' "$RELEASE_TOKEN"; }
-# Only reads are retried: a retried POST/PATCH/DELETE can repeat a change the forge made
+# Only reads are retried: a retried POST/PATCH/DELETE can repeat a change the forge made.
+# The answer goes through a file, not stdout: before a retry curl empties a regular output file,
+# while on stdout the body of the retried 5xx stays in front of the answer and breaks its JSON.
 api() {
-    local m="$1" p="$2" r=""; shift 2
+    local m="$1" p="$2" r="" out rc=0; shift 2
     case "$m" in GET|HEAD) r="--retry 3" ;; esac
-    curl -sS --connect-timeout 30 --max-time 600 --fail-with-body $r -X "$m" -H "@$AUTH_H" "$@" "$API$p"
+    out="$(mktemp "$AUTH_DIR/api.XXXXXX")" || return 1
+    curl -sS --connect-timeout 30 --max-time 600 --fail-with-body $r -X "$m" -H "@$AUTH_H" -o "$out" "$@" "$API$p" || rc=$?
+    cat "$out"; rm -f "$out"
+    return "$rc"
 }
 http_code() { curl -sS --connect-timeout 30 --max-time 600 -o /dev/null -w '%{http_code}' -H "@$AUTH_H" "$API$1"; }
 git_auth() {

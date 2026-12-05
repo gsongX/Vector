@@ -267,15 +267,16 @@ RW="$S"/release-cleanup; mkdir -p "$RW/bin"
     sed -n '/^REQ="\$(python3 -I -c .import json,sys;print(json.dumps({"draft":False/,/^PUBLISHED=1$/p' "$ROOT/.forgejo/module-ci.sh"
     echo 'else die "upload failed"; fi'
 } > "$RW/rel.sh"
-# fake curl: logs "METHOD URL"; PATCH exits $PATCH_RC; GET of the release answers draft=$DRAFT or fails (DRAFT=fail)
+# fake curl: logs "METHOD URL"; PATCH exits $PATCH_RC; GET of the release answers draft=$DRAFT or fails
+# (DRAFT=fail); the answer goes where -o names, as curl's would
 cat > "$RW/bin/curl" <<EOF
 #!/bin/sh
-m=GET; p=; for a in "\$@"; do [ "\$p" = -X ] && m=\$a; p=\$a; u=\$a; done
+m=GET; p=; o=/dev/stdout; for a in "\$@"; do [ "\$p" = -X ] && m=\$a; [ "\$p" = -o ] && o=\$a; p=\$a; u=\$a; done
 echo "\$m \$u" >> "$RW/calls"
 case "\$m" in
   POST) exit "\${POST_RC:-0}" ;;
   PATCH) exit "\${PATCH_RC:-0}" ;;
-  GET) [ "\$DRAFT" = fail ] && exit 22; printf '{"id": 7, "draft": %s}' "\$DRAFT" ;;
+  GET) [ "\$DRAFT" = fail ] && exit 22; printf '{"id": 7, "draft": %s}' "\$DRAFT" > "\$o" ;;
 esac
 EOF
 chmod 755 "$RW/bin/curl"
@@ -321,18 +322,26 @@ VF="$S/vc-floor"; mkdir -p "$VF/bin"
 {
     echo 'set -euo pipefail'
     echo 'API=https://forge.invalid/api/v1/repos/example/mod REL="$VF_REL" VC="$1"'
-    echo 'AUTH_H=/dev/null'
+    echo 'AUTH_H=/dev/null AUTH_DIR="$VF_REL"'
     sed -n '/^log() {/p; /^die() {/p; /^api() {/,/^}/p' "$ROOT/.forgejo/module-ci.sh"
     sed -n '/^# The versionCode is the commit count, so a run that published/,/^fi$/p' "$ROOT/.forgejo/module-ci.sh"
     echo 'echo "floor passed"'
 } > "$VF/floor.sh"
+# The answer goes where -o names. VF_TRANSIENT: a read with --retry first gets a 503 whose body is
+# written out, then the answer, as curl does it: a regular -o file is emptied before the retry,
+# stdout keeps the error body in front of the answer.
 cat > "$VF/bin/curl" <<'EOF'
 #!/bin/sh
-for a in "$@"; do u=$a; done
+o=; p=; retry=; for a in "$@"; do [ "$p" = -o ] && o=$a; [ "$a" = --retry ] && retry=1; p=$a; u=$a; done
 echo "$u" >> "$VF_REL/calls"
 [ -n "${VF_FAIL:-}" ] && exit 22
 n=$(printf '%s' "$u" | sed -n 's/.*[?&]page=\([0-9]*\).*/\1/p')
-if [ -f "$VF_PAGES/$n.json" ]; then cat "$VF_PAGES/$n.json"; else printf '[]'; fi
+answer() { if [ -f "$VF_PAGES/$n.json" ]; then cat "$VF_PAGES/$n.json"; else printf '[]'; fi; }
+if [ -n "${VF_TRANSIENT:-}" ] && [ -n "$retry" ]; then
+    echo "curl: (22) The requested URL returned error: 503" >&2
+    if [ -n "$o" ]; then printf '{"message":"busy"}' > "$o"; else printf '{"message":"busy"}'; fi
+fi
+if [ -n "$o" ]; then answer > "$o"; else answer; fi
 EOF
 chmod 755 "$VF/bin/curl"
 # vf_page <case> <page> <json>
@@ -345,7 +354,7 @@ rel_json() {  # rel_json <id> <published_at> <versionCode or -> [draft]
 vf_case() {  # vf_case <case> <VC> <want pass|fail> [message grep]
     local c="$1" vc="$2" want="$3" msg="${4:-}" r=0
     mkdir -p "$VF/$c/rel" "$VF/$c/pages"; : > "$VF/$c/rel/calls"
-    env PATH="$VF/bin:$PATH" VF_REL="$VF/$c/rel" VF_PAGES="$VF/$c/pages" ${VF_FAIL_CASE:+VF_FAIL=1} \
+    env PATH="$VF/bin:$PATH" VF_REL="$VF/$c/rel" VF_PAGES="$VF/$c/pages" ${VF_FAIL_CASE:+VF_FAIL=1} ${VF_TRANSIENT_CASE:+VF_TRANSIENT=1} \
         bash "$VF/floor.sh" "$vc" > "$VF/$c/out" 2>&1 || r=$?
     local got=fail; [ "$r" = 0 ] && grep -q "floor passed" "$VF/$c/out" && got=pass
     if [ "$got" = "$want" ] && { [ -z "$msg" ] || grep -q "$msg" "$VF/$c/out"; } && ! grep -q "unbound variable" "$VF/$c/out"; then
@@ -364,6 +373,11 @@ else
     vf_page noline 1 "[$(rel_json 12 2026-01-02T10:00:00Z -), $(rel_json 11 2026-01-01T10:00:00Z 3364)]"
     vf_case noline 3390 fail "cannot be read"
     VF_FAIL_CASE=1 vf_case unreadable 3390 fail "unreadable"
+    # a read that curl retried after a 5xx with a body is read as the answer alone
+    vf_page transient 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384)]"
+    VF_TRANSIENT_CASE=1 vf_case transient 3390 pass
+    vf_page transient-equal 1 "[$(rel_json 12 2026-01-02T10:00:00Z 3384)]"
+    VF_TRANSIENT_CASE=1 vf_case transient-equal 3384 fail "does not exceed 3384"
     # the newest release is on page 2 (the list is not in publish order), and a draft is not a release
     vf_page page2 1 "[$(rel_json 10 2026-01-01T10:00:00Z 3300), $(rel_json 13 2026-03-01T10:00:00Z 9999 true)]"
     vf_page page2 2 "[$(rel_json 12 2026-02-01T10:00:00Z 3384)]"
