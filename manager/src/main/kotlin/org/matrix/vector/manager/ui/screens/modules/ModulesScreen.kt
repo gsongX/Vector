@@ -1067,6 +1067,23 @@ private fun SectionHeader(title: String, count: Int) {
     }
 }
 
+internal enum class UpdateLineTap {
+    Open,
+    Acknowledge,
+}
+
+/**
+ * What a tap on the update line does: nothing during a run, which the queue would ignore anyway, so
+ * the sheet would take a choice of updates and drop it; clear the report of a finished run; else
+ * open the sheet.
+ */
+internal fun updateLineTap(running: Boolean, total: Int): UpdateLineTap? =
+    when {
+        running -> null
+        total > 0 -> UpdateLineTap.Acknowledge
+        else -> UpdateLineTap.Open
+    }
+
 /**
  * The one line in the panel that says how many modules are behind, and how the run is going.
  *
@@ -1092,6 +1109,7 @@ private fun UpdateLine(
     val running = queue.running
     val settled = !running && queue.total > 0
     if (!running && !settled && updates == 0) return
+    val tap = updateLineTap(running, queue.total)
 
     Row(
         modifier =
@@ -1099,7 +1117,13 @@ private fun UpdateLine(
                 .padding(horizontal = 16.dp, vertical = 4.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.primary.copy(alpha = 0.09f))
-                .clickable(onClick = if (settled) onAcknowledge else onOpen)
+                .then(
+                    when (tap) {
+                        UpdateLineTap.Acknowledge -> Modifier.clickable(onClick = onAcknowledge)
+                        UpdateLineTap.Open -> Modifier.clickable(onClick = onOpen)
+                        null -> Modifier
+                    }
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
