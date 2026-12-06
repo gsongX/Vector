@@ -587,20 +587,6 @@ class ScopeViewModel(
     }
 
     /**
-     * The set spelled the way the daemon stores it, so two readings of it can be subtracted.
-     *
-     * `ModuleDatabase.setModuleScope` files the framework under user 0 whoever asked for it, so it
-     * always comes back as user 0 — while a scope restored from a backup written by an older
-     * manager still names it under the module's own user, and this screen's own row for it is
-     * user 0. Comparing the two spellings without this makes the framework look added and removed
-     * at once, and a merge built on that difference would act on both.
-     */
-    private fun Set<ScopeTarget>.asStored(): Set<ScopeTarget> =
-        mapTo(mutableSetOf()) {
-            if (it.packageName == SYSTEM_FRAMEWORK_PACKAGE) it.copy(userId = 0) else it
-        }
-
-    /**
      * Re-reads the stored scope and folds whatever arrived from elsewhere into the draft.
      *
      * Called every time the screen comes back to the front, because this editor is not the only
@@ -1001,10 +987,7 @@ class ScopeViewModel(
                                 ServiceLocator.context.contentResolver.openInputStream(uri)?.use {
                                     it.readBytes().decodeToString()
                                 } ?: error("could not open the file")
-                            Regex("\"packageName\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"userId\"\\s*:\\s*(\\d+)")
-                                .findAll(text)
-                                .map { ScopeTarget(it.groupValues[1], it.groupValues[2].toInt()) }
-                                .toSet()
+                            scopeFromBackup(text)
                         }
                         .onFailure { e ->
                             if (e is CancellationException) throw e
@@ -1080,3 +1063,28 @@ internal fun replaceShown(
     shown: Set<ScopeTarget>,
     chosen: Set<ScopeTarget>,
 ): Set<ScopeTarget> = draft.filterNot { it in shown }.toSet() + chosen
+
+/**
+ * The set spelled the way the daemon stores it, so two readings of it can be subtracted.
+ *
+ * `ModuleDatabase.setModuleScope` files the framework under user 0 whoever asked for it, so it
+ * always comes back as user 0 — while a scope restored from a backup written by an older manager
+ * still names it under the module's own user, and the scope screen's own row for it is user 0.
+ * Comparing the two spellings without this makes the framework look added and removed at once, and
+ * a merge built on that difference would act on both.
+ */
+internal fun Set<ScopeTarget>.asStored(): Set<ScopeTarget> =
+    mapTo(mutableSetOf()) {
+        if (it.packageName == ScopeViewModel.SYSTEM_FRAMEWORK_PACKAGE) it.copy(userId = 0) else it
+    }
+
+/**
+ * The targets a single-scope backup names, spelled as stored: the draft is compared row by row with
+ * stored sets and with the screen's own framework row, which are both user 0.
+ */
+internal fun scopeFromBackup(text: String): Set<ScopeTarget> =
+    Regex("\"packageName\"\\s*:\\s*\"([^\"]+)\"[^}]*?\"userId\"\\s*:\\s*(\\d+)")
+        .findAll(text)
+        .map { ScopeTarget(it.groupValues[1], it.groupValues[2].toInt()) }
+        .toSet()
+        .asStored()
