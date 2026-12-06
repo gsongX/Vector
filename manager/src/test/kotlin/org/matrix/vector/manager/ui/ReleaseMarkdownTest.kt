@@ -63,4 +63,18 @@ class ReleaseMarkdownTest {
             releaseMarkdownToHtml("`a` \u00000\u0000", repo),
         )
     }
+
+    @Test
+    fun aBareUrlStopsAtALinkThatFollowsIt() {
+        val html = releaseMarkdownToHtml("https://example.com/[t](https://example.com/x)", repo)
+        assertFalse(html, Regex("=\"[^\"]*<").containsMatchIn(html))
+        assertTrue(html, html.contains("<a href=\"https://example.com/x\">t</a>"))
+    }
+
+    @Test
+    fun anImageIsNotALinkTarget() {
+        val html = releaseMarkdownToHtml("[t](![i](https://example.com/i.png))", repo)
+        assertFalse(html, Regex("=\"[^\"]*<").containsMatchIn(html))
+        assertTrue(html, html.contains("<img src=\"https://example.com/i.png\" alt=\"i\">"))
+    }
 }

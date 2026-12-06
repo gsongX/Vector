@@ -232,19 +232,21 @@ private fun inline(text: String, repoUrl: String): String {
 
     working = escape(working)
 
+    // A target never runs over a placeholder: the restore would put a stashed tag, quotes and all,
+    // inside this one's attribute.
     working =
-        Regex("!\\[([^\\]]*)]\\(([^)\\s]+)[^)]*\\)").replace(working) { match ->
+        Regex("!\\[([^\\]]*)]\\(([^)\\s\u0000]+)[^)]*\\)").replace(working) { match ->
             stash("<img src=\"${match.groupValues[2]}\" alt=\"${match.groupValues[1]}\">")
         }
     working =
-        Regex("\\[([^\\]]+)]\\(([^)\\s]+)[^)]*\\)").replace(working) { match ->
+        Regex("\\[([^\\]]+)]\\(([^)\\s\u0000]+)[^)]*\\)").replace(working) { match ->
             stash("<a href=\"${match.groupValues[2]}\">${match.groupValues[1]}</a>")
         }
     // Bare URLs, which release notes use for compare links. The text is escaped by now, so a
     // closing quote or angle bracket (the `<url>` autolink form) arrives as an entity and ends the
     // URL here rather than becoming part of its target.
     working =
-        Regex("\\bhttps?://(?:(?!&quot;|&lt;|&gt;)[^\\s<])+").replace(working) {
+        Regex("\\bhttps?://(?:(?!&quot;|&lt;|&gt;)[^\\s<\u0000])+").replace(working) {
             stash("<a href=\"${it.value}\">${it.value}</a>")
         }
 
