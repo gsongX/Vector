@@ -84,4 +84,10 @@ class ReleaseMarkdownTest {
         assertFalse(html, Regex("=\"[^\"]*<").containsMatchIn(html))
         assertTrue(html, html.contains("<code>c</code>"))
     }
+
+    @Test
+    fun aLinkWithACodeSpanInItsTitleIsStillALink() {
+        val html = releaseMarkdownToHtml("[t](https://example.com/x \"see `c`\")", repo)
+        assertTrue(html, html.contains("<a href=\"https://example.com/x\">t</a>"))
+    }
 }

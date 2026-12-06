@@ -233,13 +233,14 @@ private fun inline(text: String, repoUrl: String): String {
     working = escape(working)
 
     // A target never runs over a placeholder: the restore would put a stashed tag, quotes and all,
-    // inside this one's attribute. Nor does the title after it, which is dropped from the output.
+    // inside this one's attribute. A title, which is dropped from the output, starts with a space,
+    // so a placeholder right after the target is not taken for one and lost with it.
     working =
-        Regex("!\\[([^\\]]*)]\\(([^)\\s\u0000]+)[^)\u0000]*\\)").replace(working) { match ->
+        Regex("!\\[([^\\]]*)]\\(([^)\\s\u0000]+)(?:\\s[^)]*)?\\)").replace(working) { match ->
             stash("<img src=\"${match.groupValues[2]}\" alt=\"${match.groupValues[1]}\">")
         }
     working =
-        Regex("\\[([^\\]]+)]\\(([^)\\s\u0000]+)[^)\u0000]*\\)").replace(working) { match ->
+        Regex("\\[([^\\]]+)]\\(([^)\\s\u0000]+)(?:\\s[^)]*)?\\)").replace(working) { match ->
             stash("<a href=\"${match.groupValues[2]}\">${match.groupValues[1]}</a>")
         }
     // Bare URLs, which release notes use for compare links. The text is escaped by now, so a
