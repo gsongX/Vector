@@ -47,4 +47,20 @@ class ReleaseMarkdownTest {
         assertTrue(html, html.contains("href=\"https://example.com/a\""))
         assertFalse(html, html.contains("&gt;\""))
     }
+
+    @Test
+    fun aDigitBetweenTwoCodeSpansKeepsBothSpans() {
+        assertEquals(
+            "<p><code>a</code>1<code>b</code></p>",
+            releaseMarkdownToHtml("`a`1`b`", repo),
+        )
+    }
+
+    @Test
+    fun aNulInTheTextCannotStandInForASpan() {
+        assertEquals(
+            "<p><code>a</code> 0</p>",
+            releaseMarkdownToHtml("`a` \u00000\u0000", repo),
+        )
+    }
 }

@@ -213,17 +213,22 @@ private fun styleFor(alignment: String?): String =
  * the reference pass below cannot go rewriting the inside of an `href` it just produced. Both use a
  * placeholder rather than a lookbehind: a lookbehind would have to enumerate every context an
  * anchor can appear in, and the placeholder needs to know none of them.
+ *
+ * A placeholder opens with U+0000 and closes with U+0001, and both are removed from the text first:
+ * with the same character on both sides, a digit written between two adjacent spans (`` `a`1`b` ``)
+ * reads as a placeholder of its own, and the restore puts the wrong span there.
  */
 private fun inline(text: String, repoUrl: String): String {
     val vault = mutableListOf<String>()
 
     fun stash(html: String): String {
         vault += html
-        return "\u0000${vault.size - 1}\u0000"
+        return "\u0000${vault.size - 1}\u0001"
     }
 
+    val source = text.replace("\u0000", "").replace("\u0001", "")
     var working =
-        Regex("`([^`]+)`").replace(text) { match -> stash("<code>${escape(match.groupValues[1])}</code>") }
+        Regex("`([^`]+)`").replace(source) { match -> stash("<code>${escape(match.groupValues[1])}</code>") }
 
     working = escape(working)
 
@@ -250,7 +255,7 @@ private fun inline(text: String, repoUrl: String): String {
     working = Regex("~~([^~]+)~~").replace(working) { "<del>${it.groupValues[1]}</del>" }
 
     // Restore innermost-last: a stashed anchor may itself contain a stashed code span.
-    for (i in vault.indices.reversed()) working = working.replace("\u0000$i\u0000", vault[i])
+    for (i in vault.indices.reversed()) working = working.replace("\u0000$i\u0001", vault[i])
     return working
 }
 
