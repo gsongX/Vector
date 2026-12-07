@@ -20,7 +20,7 @@ class CliScopeHandlerTest {
                 "scope",
                 "rm",
                 listOf("com.example.module", "com.example.a", "com.example.b/abc"),
-            )
+            ),
         )
     assertFalse(response.success)
     assertTrue(response.error.orEmpty(), response.error.orEmpty().contains("com.example.b/abc"))
@@ -32,7 +32,7 @@ class CliScopeHandlerTest {
     for (action in listOf("add", "set")) {
       val response =
           CliHandler.execute(
-              CliRequest("scope", action, listOf("com.example.module", "com.example.b/"))
+              CliRequest("scope", action, listOf("com.example.module", "com.example.b/")),
           )
       assertFalse(action, response.success)
       assertTrue(response.error.orEmpty(), response.error.orEmpty().contains("com.example.b/"))
