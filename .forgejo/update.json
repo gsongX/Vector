@@ -1,6 +1,6 @@
 {
-  "version": "v2.2 (3427-ab3b26af-ivangotoy-Vector)-ci15",
-  "versionCode": 3427,
-  "zipUrl": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3427-ab3b26af-ivangotoy-Vector-ci15/Vector-v2.2-3427-ab3b26af-ivangotoy-Vector-ci15.zip",
-  "changelog": "https://git.digtvbg.com/ivangotoy/Vector/raw/commit/ab3b26af3df2709911cb8fd203e921245f244da5/zygisk/changelog.md"
+  "version": "v2.2 (3431-b6a18b01-ivangotoy-Vector)-ci16",
+  "versionCode": 3431,
+  "zipUrl": "https://git.digtvbg.com/ivangotoy/Vector/releases/download/v2.2-3431-b6a18b01-ivangotoy-Vector-ci16/Vector-v2.2-3431-b6a18b01-ivangotoy-Vector-ci16.zip",
+  "changelog": "https://git.digtvbg.com/ivangotoy/Vector/raw/commit/b6a18b013332398d37585cbf8a8c00aa18daa13e/zygisk/changelog.md"
 }
