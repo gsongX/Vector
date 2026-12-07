@@ -825,7 +825,8 @@ private fun ModuleUpdateSection(
     var confirming by remember { mutableStateOf<ReleaseAsset?>(null) }
 
     if (outdated) {
-        val busy = queue.running && (queue.current?.packageName == packageName)
+        val run = updateRowRun(queue, packageName)
+        val busy = run != UpdateRowRun.Idle
         ActionDrawerItem(
             icon = Icons.Rounded.ArrowCircleUp,
             title =
@@ -836,7 +837,16 @@ private fun ModuleUpdateSection(
                 ),
             subtitle =
                 when {
-                    busy -> stringResource(R.string.action_update_running)
+                    run == UpdateRowRun.ThisModule -> stringResource(R.string.action_update_running)
+                    // The queue takes one run at a time and drops a start() made during one, so
+                    // the row names what is running instead of offering an update it would lose.
+                    run == UpdateRowRun.OtherModule ->
+                        stringResource(
+                            R.string.modules_updating,
+                            queue.current?.title.orEmpty(),
+                            queue.finished + 1,
+                            queue.total,
+                        )
                     apks.isEmpty() -> stringResource(R.string.action_update_no_apk)
                     // Several APKs is an architecture split or a variant, and choosing between
                     // them needs the names and sizes the store page already lays out. Sending the
@@ -857,16 +867,20 @@ private fun ModuleUpdateSection(
                         )
                 },
             tint = if (busy || apks.isEmpty()) colors.onSurfaceVariant else colors.primary,
-            onClick = {
-                when {
-                    busy || apks.isEmpty() -> Unit
-                    apks.size > 1 -> {
-                        onDismiss()
-                        onOpenStore?.invoke(packageName)
+            onClick =
+                if (busy) null
+                else {
+                    {
+                        when {
+                            apks.isEmpty() -> Unit
+                            apks.size > 1 -> {
+                                onDismiss()
+                                onOpenStore?.invoke(packageName)
+                            }
+                            else -> confirming = apks.first()
+                        }
                     }
-                    else -> confirming = apks.first()
-                }
-            },
+                },
         )
     }
 
@@ -972,3 +986,17 @@ private fun UserAvatar(userId: Int, name: String) {
         )
     }
 }
+
+/** Where the module update queue stands, as the per-module Update row has to show it. */
+internal enum class UpdateRowRun {
+    Idle,
+    ThisModule,
+    OtherModule,
+}
+
+internal fun updateRowRun(queue: ModuleUpdateQueue.State, packageName: String): UpdateRowRun =
+    when {
+        !queue.running -> UpdateRowRun.Idle
+        queue.current?.packageName == packageName -> UpdateRowRun.ThisModule
+        else -> UpdateRowRun.OtherModule
+    }
