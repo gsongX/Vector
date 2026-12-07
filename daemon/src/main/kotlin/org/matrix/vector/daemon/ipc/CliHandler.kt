@@ -13,6 +13,21 @@ import org.matrix.vector.daemon.data.ModuleDatabase
 import org.matrix.vector.daemon.data.PreferenceStore
 import org.matrix.vector.daemon.data.restoreRefusal
 
+/**
+ * One `pkg/user_id` argument of `scope add|set|rm`; without a '/' it names user 0.
+ *
+ * A user part that is not a number is refused rather than read as 0: `app/abc` or `app/` used to
+ * act on the owner's scope, and every argument is parsed before anything is written, so a bad one
+ * late in the list no longer leaves the earlier ones applied.
+ */
+internal fun scopeTargetOf(arg: String): Pair<String, Int> {
+  if ('/' !in arg) return arg to 0
+  val user =
+      arg.substringAfter('/').toIntOrNull()
+          ?: throw IllegalArgumentException("Invalid user id in $arg (format: pkg/user_id)")
+  return arg.substringBefore('/') to user
+}
+
 object CliHandler {
 
   /**
@@ -126,13 +141,11 @@ object CliHandler {
       }
       "add" -> {
         if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided.")
+        val targets = apps.map(::scopeTargetOf)
         rejectBeyondStaticScope(apps)
         val scope = ModuleDatabase.getModuleScope(modulePkg) ?: mutableListOf()
 
-        apps.forEach { appStr ->
-          val parts = appStr.split("/")
-          val pkg = parts[0]
-          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        targets.forEach { (pkg, user) ->
           if (scope.none { it.packageName == pkg && it.userId == user }) {
             scope.add(
                 ScopeEntry().apply {
@@ -148,12 +161,10 @@ object CliHandler {
       "set" -> {
         if (apps.isEmpty())
             throw IllegalArgumentException("No target apps provided for scope overwrite.")
+        val targets = apps.map(::scopeTargetOf)
         rejectBeyondStaticScope(apps)
         val scope = mutableListOf<ScopeEntry>()
-        apps.forEach { appStr ->
-          val parts = appStr.split("/")
-          val pkg = parts[0]
-          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        targets.forEach { (pkg, user) ->
           scope.add(
               ScopeEntry().apply {
                 packageName = pkg
@@ -166,11 +177,9 @@ object CliHandler {
       }
       "rm" -> {
         if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided to remove.")
+        val targets = apps.map(::scopeTargetOf)
         var removedCount = 0
-        apps.forEach { appStr ->
-          val parts = appStr.split("/")
-          val pkg = parts[0]
-          val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        targets.forEach { (pkg, user) ->
           if (ModuleDatabase.removeModuleScope(modulePkg, pkg, user)) removedCount++
         }
         "Successfully removed $removedCount apps from $modulePkg scope."
