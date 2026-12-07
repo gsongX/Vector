@@ -58,6 +58,17 @@ internal fun readFrame(input: DataInputStream): String {
 }
 
 /**
+ * The exit code of `modules enable` and `modules disable`: the daemon answers success with the
+ * packages it could not change listed under "Failed", so a printed 0 becomes 1 when that list is
+ * not empty. The output itself is left as printed.
+ */
+internal fun moduleBatchExitCode(printed: Int, response: CliResponse): Int {
+  if (printed != 0) return printed
+  val failed = (response.data as? Map<*, *>)?.get("Failed") as? Collection<*>
+  return if (failed.isNullOrEmpty()) 0 else 1
+}
+
+/**
  * The answer to a request whose [response] announced an attached log descriptor: [trigger] is the
  * byte that carried it, [received] reads the descriptors that came with it, [stream] prints the
  * log. A descriptor that did not arrive is a failure; returning [response] then printed nothing and
@@ -314,13 +325,15 @@ class ModulesCommand {
   @Command(name = "enable", description = ["Enable one or more modules (batch processing)"])
   fun enable(@Parameters(paramLabel = "PKG", arity = "1..*") pkgs: List<String>): Int {
     val req = CliRequest(command = "modules", action = "enable", targets = pkgs)
-    return OutputFormatter.print(VectorIPC.transmit(req), parent.json)
+    val res = VectorIPC.transmit(req)
+    return moduleBatchExitCode(OutputFormatter.print(res, parent.json), res)
   }
 
   @Command(name = "disable", description = ["Disable one or more modules (batch processing)"])
   fun disable(@Parameters(paramLabel = "PKG", arity = "1..*") pkgs: List<String>): Int {
     val req = CliRequest(command = "modules", action = "disable", targets = pkgs)
-    return OutputFormatter.print(VectorIPC.transmit(req), parent.json)
+    val res = VectorIPC.transmit(req)
+    return moduleBatchExitCode(OutputFormatter.print(res, parent.json), res)
   }
 }
 
