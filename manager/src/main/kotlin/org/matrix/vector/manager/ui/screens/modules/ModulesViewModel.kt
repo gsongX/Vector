@@ -466,7 +466,7 @@ class ModulesViewModel(
                 // visibly, as the same app icon twice.
                 val targets =
                     scope?.filter {
-                        it.packageName != module.packageName && it.userId == module.userId
+                        reachesRow(it.packageName, it.userId, module.packageName, module.userId)
                     }
                 val framework = targets?.any { it.packageName == SYSTEM_FRAMEWORK } == true
                 val apps = targets?.filter { it.packageName != SYSTEM_FRAMEWORK }.orEmpty()
@@ -590,3 +590,16 @@ class ModulesViewModel(
         return perUser.filter { it.modules.isNotEmpty() }.ifEmpty { perUser.take(1) }
     }
 }
+
+/**
+ * Whether a scope row of [modulePackage] belongs on the row of its copy in [userId]: that user's
+ * targets other than the module itself, and the framework, which the daemon files under user 0
+ * whichever user asked and loads into system_server for a copy in any user.
+ */
+internal fun reachesRow(
+    targetPackage: String,
+    targetUser: Int,
+    modulePackage: String,
+    userId: Int,
+): Boolean =
+    targetPackage != modulePackage && (targetUser == userId || targetPackage == SYSTEM_FRAMEWORK)
