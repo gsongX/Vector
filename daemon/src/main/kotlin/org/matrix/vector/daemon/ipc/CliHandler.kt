@@ -28,6 +28,30 @@ internal fun scopeTargetOf(arg: String): Pair<String, Int> {
   return arg.substringBefore('/') to user
 }
 
+/**
+ * `scope rm`: removes each distinct target once through [remove] and answers the success text only
+ * when every one of them went. Targets are keyed as the scope stores them, the framework always
+ * under user 0, so a repeated argument is not reported as a failure. Any target that was not
+ * removed fails the command, naming the arguments, so the CLI exits 1 instead of reporting success.
+ */
+internal fun scopeRemoval(
+    modulePkg: String,
+    apps: List<String>,
+    remove: (pkg: String, user: Int) -> Boolean,
+): String {
+  val targets =
+      apps
+          .map { arg -> arg to scopeTargetOf(arg) }
+          .distinctBy { (_, target) -> if (target.first == "system") "system" to 0 else target }
+  val notRemoved = targets.filterNot { (_, target) -> remove(target.first, target.second) }
+  if (notRemoved.isEmpty())
+      return "Successfully removed ${targets.size} apps from $modulePkg scope."
+  throw IllegalStateException(
+      "Removed ${targets.size - notRemoved.size} of ${targets.size} apps from $modulePkg scope; " +
+          "not removed: ${notRemoved.joinToString { it.first }}"
+  )
+}
+
 object CliHandler {
 
   /**
@@ -177,12 +201,9 @@ object CliHandler {
       }
       "rm" -> {
         if (apps.isEmpty()) throw IllegalArgumentException("No target apps provided to remove.")
-        val targets = apps.map(::scopeTargetOf)
-        var removedCount = 0
-        targets.forEach { (pkg, user) ->
-          if (ModuleDatabase.removeModuleScope(modulePkg, pkg, user)) removedCount++
+        scopeRemoval(modulePkg, apps) { pkg, user ->
+          ModuleDatabase.removeModuleScope(modulePkg, pkg, user)
         }
-        "Successfully removed $removedCount apps from $modulePkg scope."
       }
       else -> throw IllegalArgumentException("Unknown scope action: ${request.action}")
     }
