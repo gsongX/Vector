@@ -52,6 +52,29 @@ internal fun scopeRemoval(
   )
 }
 
+/**
+ * `db backup`: [write] fills a staged file beside [target] that does not exist yet (VACUUM INTO
+ * refuses an existing one), which then replaces [target] in one rename. On any failure the staged
+ * file is deleted and [target] is left as it was, so a failed backup no longer costs the earlier
+ * one.
+ */
+internal fun writeBackupAtomically(target: File, write: (staged: File) -> Unit) {
+  val dir = target.absoluteFile.parentFile
+  val staged = File.createTempFile(".${target.name}.", ".partial", dir)
+  try {
+    staged.delete()
+    write(staged)
+    java.nio.file.Files.move(
+        staged.toPath(),
+        target.toPath(),
+        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+    )
+  } catch (e: Throwable) {
+    staged.delete()
+    throw e
+  }
+}
+
 object CliHandler {
 
   /**
@@ -250,38 +273,37 @@ object CliHandler {
             request.targets.firstOrNull()
                 ?: throw IllegalArgumentException(
                     "Target path is required for database operations.")
-        val dbFile = File(path)
-        if (dbFile.exists()) dbFile.delete()
-
-        // VACUUM INTO creates a consistent, defragmented copy without long-term locking.
-        try {
-          ModuleDatabase.dbHelper.writableDatabase.execSQL(
-              "VACUUM INTO ${sqlStringLiteral(path)}")
-        } catch (e: android.database.sqlite.SQLiteException) {
-          // VACUUM INTO needs SQLite 3.27; an older platform SQLite rejects it as a syntax error.
-          // Anything else is a real failure and is reported as one.
-          if (e.message?.contains("syntax error") != true) throw e
-          android.util.Log.w("VectorCli", "VACUUM INTO unsupported, copying the closed database", e)
-          val helper = ModuleDatabase.dbHelper
-          val currentDbPath = helper.readableDatabase.path
-          helper.swapLock.lock()
+        writeBackupAtomically(File(path)) { staged ->
+          // VACUUM INTO creates a consistent, defragmented copy without long-term locking.
           try {
-            helper.close()
-            // Closing checkpoints the WAL; a non-empty one left behind means another connection
-            // still writes, and a copy of the main file alone would be torn.
-            if (File("$currentDbPath-wal").length() > 0)
-                throw IOException("Database still in use, backup not written.")
+            ModuleDatabase.dbHelper.writableDatabase.execSQL(
+                "VACUUM INTO ${sqlStringLiteral(staged.path)}"
+            )
+          } catch (e: android.database.sqlite.SQLiteException) {
+            // VACUUM INTO needs SQLite 3.27; an older platform SQLite rejects it as a syntax error.
+            // Anything else is a real failure and is reported as one.
+            if (e.message?.contains("syntax error") != true) throw e
+            android.util.Log.w(
+                "VectorCli",
+                "VACUUM INTO unsupported, copying the closed database",
+                e,
+            )
+            val helper = ModuleDatabase.dbHelper
+            val currentDbPath = helper.readableDatabase.path
+            helper.swapLock.lock()
             try {
-              File(currentDbPath).copyTo(dbFile, overwrite = true)
-            } catch (copyError: Exception) {
-              dbFile.delete()
-              throw copyError
-            }
-          } finally {
-            try {
-              helper.writableDatabase
+              helper.close()
+              // Closing checkpoints the WAL; a non-empty one left behind means another connection
+              // still writes, and a copy of the main file alone would be torn.
+              if (File("$currentDbPath-wal").length() > 0)
+                  throw IOException("Database still in use, backup not written.")
+              File(currentDbPath).copyTo(staged, overwrite = true)
             } finally {
-              helper.swapLock.unlock()
+              try {
+                helper.writableDatabase
+              } finally {
+                helper.swapLock.unlock()
+              }
             }
           }
         }
