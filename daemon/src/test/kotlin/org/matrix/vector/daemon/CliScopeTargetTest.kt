@@ -42,4 +42,17 @@ class CliScopeTargetTest {
     assertFalse(response.success)
     assertTrue(response.error.orEmpty(), response.error.orEmpty().contains("com.example.b/abc"))
   }
+
+  // add and set are refused before the static-scope check and the database, for the same reason.
+  @Test
+  fun addAndSetWithABadUserFail() {
+    for (action in listOf("add", "set")) {
+      val response =
+          CliHandler.execute(
+              CliRequest("scope", action, listOf("com.example.module", "com.example.b/"))
+          )
+      assertFalse(action, response.success)
+      assertTrue(response.error.orEmpty(), response.error.orEmpty().contains("com.example.b/"))
+    }
+  }
 }
